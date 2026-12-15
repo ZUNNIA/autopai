@@ -108,6 +108,7 @@ Copy every file below from the repository. Do not rewrite the contents.
 - `src/lib/artifact-check.js`
 - `src/lib/artifact-contracts.js`
 - `src/lib/artifacts.js`
+- `src/lib/backlog-revision.js`
 - `src/lib/billing.js`
 - `src/lib/blockers.js`
 - `src/lib/branches.js`
@@ -186,6 +187,7 @@ Copy every file below from the repository. Do not rewrite the contents.
 - `test/adr.test.js`
 - `test/artifact-check.test.js`
 - `test/artifact-contracts.test.js`
+- `test/backlog-revision.test.js`
 - `test/billing-prompts.test.js`
 - `test/billing.test.js`
 - `test/blockers.test.js`

@@ -1,0 +1,225 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { execFileSync, spawnSync } from 'node:child_process'
+
+const cli = path.resolve('src/cli.js')
+
+const BRIEF = `# Brief
+
+## Problem
+
+The surface leaks.
+
+## Scope
+
+Fix the surface.
+
+## Non-goals
+
+No redesign.
+
+## Constraints
+
+Keep the API.
+
+## Acceptance Criteria
+
+The surface is empty.
+
+## External References
+
+N/A - Internal logic only.
+`
+
+const BACKLOG = `# Backlog
+
+Billing impact: none
+
+## 0. Classification
+
+* [x] Urgent.
+
+## 1. Objective
+
+Fix the surface.
+
+## 2. Work Organization
+
+### 1: Surface
+
+#### Subtasks:
+
+* Clear the surface.
+
+## 3. Golden Rules for a Backlog
+`
+
+async function createReviseRepo(t, plannerScript) {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-revise-backlog-'))
+  t.after(() => fs.rm(repo, { recursive: true, force: true }))
+  execFileSync('git', ['init'], { cwd: repo, stdio: 'ignore' })
+  const feature = 'history-review'
+  const backlogDir = path.join(repo, 'tickets', 'backlog', feature)
+  await fs.mkdir(backlogDir, { recursive: true })
+  const brief = path.join(backlogDir, 'brief.md')
+  const backlog = path.join(backlogDir, 'backlog.md')
+  await fs.writeFile(brief, BRIEF, 'utf8')
+  await fs.writeFile(backlog, BACKLOG, 'utf8')
+  const stateDir = path.join(repo, 'tickets', '.autopai')
+  await fs.mkdir(stateDir, { recursive: true })
+  await fs.writeFile(path.join(stateDir, 'state.json'), JSON.stringify({
+    runId: 'run-1',
+    mode: 'prepare',
+    phase: 'awaiting_approval',
+    feature,
+    completedPhases: ['prepare', 'backlog'],
+    filters: { classifications: [], priorities: [] },
+    blockers: [],
+    sessions: [{
+      kind: 'backlog',
+      feature,
+      id: 'ses-backlog-1',
+      title: `AutopAI backlog ${feature} [test0001]`,
+      createdAt: '2026-12-15T00:00:00.000Z'
+    }]
+  }), 'utf8')
+  const script = path.join(repo, 'fake-planner.js')
+  await fs.writeFile(script, plannerScript, 'utf8')
+  await fs.writeFile(path.join(repo, 'autopai.json'), JSON.stringify({
+    runner: 'command',
+    runnerOptions: {
+      run: [process.execPath, script],
+      continue: [process.execPath, script],
+      prompt: 'stdin'
+    },
+    baseBranch: 'develop',
+    releaseBranch: 'master',
+    stateDir: 'tickets/.autopai'
+  }), 'utf8')
+  const reviewFile = path.join(repo, 'review.json')
+  await fs.writeFile(reviewFile, JSON.stringify({
+    verdict: 'revise',
+    coverage: [{ id: 'AC-1', requirement: 'The surface is empty.', status: 'missing', evidence: [], tickets: [] }],
+    gaps: [{
+      id: 'GAP-1',
+      severity: 'blocking',
+      owner: 'planner',
+      scope: 'summary',
+      coverageId: 'AC-1',
+      requirement: 'The backlog must name the structured gap test.',
+      evidence: ['backlog.md'],
+      requiredChange: 'Add the structured gap test detail to the backlog.'
+    }]
+  }), 'utf8')
+  return { repo, brief, backlog, reviewFile }
+}
+
+function parseResult(stdout) {
+  const start = stdout.indexOf('{')
+  assert.notEqual(start, -1, `Expected JSON output, got: ${stdout}`)
+  return JSON.parse(stdout.slice(start))
+}
+
+test('revise embeds the structured review, requires self-audit, validates artifacts, and reports changed summaries', async t => {
+  const stdinLog = path.join(os.tmpdir(), `autopai-revise-stdin-${Date.now()}.txt`)
+  t.after(() => fs.rm(stdinLog, { force: true }))
+  const promptFilePlaceholder = '__STDIN_LOG__'
+  const fixture = await createReviseRepo(t, `
+    import fs from 'node:fs/promises'
+    let input = ''
+    process.stdin.on('data', chunk => { input += chunk })
+    process.stdin.on('end', async () => {
+      if (!input.includes('structured gap test')) process.exit(3)
+      if (!input.includes('Revision protocol') || !input.includes('self-audit')) process.exit(4)
+      await fs.writeFile(${JSON.stringify(promptFilePlaceholder)}, input)
+      await fs.appendFile(${JSON.stringify('__BRIEF__')}, '\\n<!-- revised -->\\n')
+      await fs.appendFile(${JSON.stringify('__BACKLOG__')}, '\\n<!-- revised -->\\n')
+      process.stdout.write(JSON.stringify({ resolved: ['GAP-1'] }) + '\\n')
+    })
+  `)
+  for (const file of [path.join(fixture.repo, 'fake-planner.js')]) {
+    const text = await fs.readFile(file, 'utf8')
+    await fs.writeFile(file, text
+      .replace('__STDIN_LOG__', stdinLog.replaceAll('\\', '\\\\'))
+      .replace('__BRIEF__', fixture.brief.replaceAll('\\', '\\\\'))
+      .replace('__BACKLOG__', fixture.backlog.replaceAll('\\', '\\\\')), 'utf8')
+  }
+
+  const result = spawnSync(process.execPath, [
+    cli,
+    'revise',
+    '--repo',
+    fixture.repo,
+    '--message',
+    'Apply the structured review.',
+    '--review-file',
+    fixture.reviewFile
+  ], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr + result.stdout)
+  const payload = parseResult(result.stdout)
+  assert.equal(payload.session.id, 'ses-backlog-1')
+  assert.deepEqual(payload.summaryDocs, [
+    'tickets/backlog/history-review/backlog.md',
+    'tickets/backlog/history-review/brief.md'
+  ])
+  assert.equal(payload.reviewFile, fixture.reviewFile)
+  assert.match(await fs.readFile(fixture.brief, 'utf8'), /revised/)
+  assert.match(await fs.readFile(fixture.backlog, 'utf8'), /revised/)
+  const sent = await fs.readFile(stdinLog, 'utf8')
+  assert.match(sent, /structured gap test/)
+  assert.match(sent, /Revision protocol/)
+  assert.match(sent, /self-audit/)
+})
+
+test('revise reports an empty summaryDocs list when the planner changes nothing', async t => {
+  const fixture = await createReviseRepo(t, `
+    process.stdin.resume()
+    process.stdin.on('end', () => {
+      process.stdout.write(JSON.stringify({ resolved: [], changed: [] }) + '\\n')
+    })
+  `)
+  const result = spawnSync(process.execPath, [
+    cli,
+    'revise',
+    '--repo',
+    fixture.repo,
+    '--message',
+    'No changes this round.',
+    '--review-file',
+    fixture.reviewFile
+  ], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr + result.stdout)
+  const payload = parseResult(result.stdout)
+  assert.deepEqual(payload.summaryDocs, [])
+  assert.equal(await fs.readFile(fixture.brief, 'utf8'), BRIEF)
+  assert.equal(await fs.readFile(fixture.backlog, 'utf8'), BACKLOG)
+})
+
+test('revise rejects a planner that breaks the backlog artifact contract', async t => {
+  const fixture = await createReviseRepo(t, `
+    import fs from 'node:fs/promises'
+    process.stdin.resume()
+    process.stdin.on('end', async () => {
+      await fs.writeFile(${JSON.stringify('__BACKLOG__')}, '# Broken backlog without required sections\\n')
+      process.stdout.write(JSON.stringify({ resolved: [] }) + '\\n')
+    })
+  `)
+  const script = path.join(fixture.repo, 'fake-planner.js')
+  const text = await fs.readFile(script, 'utf8')
+  await fs.writeFile(script, text.replace('__BACKLOG__', fixture.backlog.replaceAll('\\', '\\\\')), 'utf8')
+  const result = spawnSync(process.execPath, [
+    cli,
+    'revise',
+    '--repo',
+    fixture.repo,
+    '--message',
+    'Apply the structured review.',
+    '--review-file',
+    fixture.reviewFile
+  ], { encoding: 'utf8' })
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /backlog|missing|invalid/i)
+})

@@ -70,4 +70,6 @@ Repeat the structure for Task 2, Task 3, and so on, numbering their subtasks as 
 
 This session stays open after the backlog is written. If the user asks for changes in this same conversation, update the existing brief and backlog in place. Do not restart from this prompt, wait for another JSON payload, or generate a replacement conversation.
 
+When a revision request includes a structured review, treat its gaps as the authoritative change request and resolve every listed gap by id. Keep every requirement identifier attached to the same requirement, never add an Open Questions section, and re-read both files before reporting. In your final message list every gap id and whether it is resolved, then list the changed files.
+
 If the final billing indicator is `increase` or `unknown`, include one line in your final message with the estimate and confidence. If it is `none`, do not mention billing.
