@@ -3,6 +3,9 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parseCliArgs } from './lib/util.js'
 import { readCliDescription, readCliMessage, readCliTextFile } from './lib/cli-message.js'
+import { buildBacklogRevisionMessage, changedSummaryFiles, readReviewFile, snapshotSummaryFiles } from './lib/backlog-revision.js'
+import { validateArtifactFiles } from './lib/artifact-contracts.js'
+import { validateBillingFiles } from './lib/billing.js'
 import { loadConfig } from './lib/config.js'
 import { auditConfig, formatConfigReport } from './lib/config-audit.js'
 import { reconcileConfig } from './lib/config-reconcile.js'
@@ -108,7 +111,8 @@ async function main() {
 }
 
 async function runRevise({ config, stateStore, options, log }) {
-  const message = await readCliMessage(options, 'Usage: autopai revise --repo <path> [--message <change>|--message-file <path>]')
+  const message = await readCliMessage(options, 'Usage: autopai revise --repo <path> [--review-file <path>] [--message <change>|--message-file <path>]')
+  const review = options.reviewFile !== undefined ? await readReviewFile(options.reviewFile) : null
 
   const recovered = await recoverPrepareReview({ config, stateStore, log })
   const state = recovered ?? await stateStore.load()
@@ -119,22 +123,46 @@ async function runRevise({ config, stateStore, options, log }) {
   const session = [...(state.sessions ?? [])].reverse().find(item => item.kind === 'backlog')
   if (!session) throw new Error('No retained backlog session was found. Run status before revising.')
 
+  const feature = String(state.feature ?? '').trim()
+  if (!feature) throw new Error('The prepare state does not record a feature slug.')
+  const backlogDir = path.join(config.repoPath, config.ticketDirs.backlog, feature)
+  const briefPath = path.join(backlogDir, 'brief.md')
+  const backlogPath = path.join(backlogDir, 'backlog.md')
+  const snapshot = await snapshotSummaryFiles([briefPath, backlogPath])
+
   const artifacts = new Artifacts(config, state.runId)
   await artifacts.init()
+  const logFile = artifacts.path('planner-revision.log')
   const result = await continueSession({
     config,
     session,
-    message,
+    message: buildBacklogRevisionMessage(message, review),
     agent: config.agents.planner,
-    logFile: artifacts.path('planner-revision.log')
+    logFile
   })
 
+  const output = String(result.stdout ?? '').trim()
+  const stderr = String(result.stderr ?? '').trim()
+  if (result.code !== 0) {
+    const failure = [stderr, output].filter(Boolean).join('\n')
+    throw new Error(`The planner could not revise the backlog.${failure ? `\n${failure.slice(0, 6000)}` : ''}\nSee ${logFile}`)
+  }
+
+  await validateArtifactFiles([briefPath], 'brief')
+  await validateArtifactFiles([backlogPath], 'backlog')
+  await validateBillingFiles([backlogPath])
+  const summaryDocs = await changedSummaryFiles(snapshot, config.repoPath)
+  await log?.(`Revised ${summaryDocs.length} summary document(s) for ${feature}.`)
+
   return {
-    feature: state.feature,
+    feature,
     session: { title: session.title, id: session.id ?? null },
-    output: String(result.stdout ?? '').trim(),
-    stderr: String(result.stderr ?? '').trim() || null,
-    code: result.code
+    output,
+    stderr: stderr || null,
+    code: result.code,
+    summaryDocs,
+    reviewFile: review ? path.resolve(String(options.reviewFile)) : null,
+    logFile
   }
 }
 
@@ -557,7 +585,7 @@ Usage:
   autopai qa-fix --repo <path> --message <failure>
   autopai resolve-conflicts --repo <path> [--pr <number>]
   autopai diagnostics --repo <path> [--severity error,warning,info] [--fix] [--branch <name>]
-  autopai revise --repo <path> [--message <change>|--message-file <path>]
+  autopai revise --repo <path> [--message <change>|--message-file <path>] [--review-file <path>]
   autopai revise-plan --repo <path> [--feature <slug>] [--ticket <id>] [--include-summary] [--review-file <path>] [--message <change>|--message-file <path>]
   autopai run --repo <path> --from <phase> --to <phase> [--auto] [--pause-after <gates>] [--fix] [--classification <list>] [--priority <list>] [phase options]
   autopai status --repo <path>
@@ -590,7 +618,9 @@ approve generates the ready-for-dev tickets and stops; dev implements them.
 
 branches clean updates the local base branch and deletes only branches fully merged into origin/<base>, both locally and on origin. It requires a clean worktree and --confirm; --dry-run previews the plan without changing anything.
 
-revise continues the retained backlog session with a review message. Use --message-file for multi-line changes. It never
+revise continues the retained backlog session with a review message. Use --message-file for multi-line changes and
+--review-file to pass the structured review result with its coverage matrix and gap list. The planner applies every gap in
+place, runs a self-audit, and the core validates the brief and backlog and reports the changed summary documents. It never
 loads the original prompt, creates a new session, or approves the backlog.
 
 revise-plan starts a planner session over the current ready-for-dev tickets and

@@ -23,6 +23,7 @@ import { mergePrepareSession, prepareSessionRecord, prepareSessionsToDelete, rec
 import { sessionRetryDelayMs, shouldRetrySession } from '../lib/session-retry.js'
 import { ensureDir, sleep, slugify, truncate } from '../lib/util.js'
 import { recordMergeState } from '../lib/state.js'
+import { readReviewFile } from '../lib/backlog-revision.js'
 
 export async function runPrepare({ config, stateStore, options, log }) {
   const feature = resolvePrepareFeature(options)
@@ -381,20 +382,6 @@ export async function runRevisePlan({ config, stateStore, options, log }) {
     logFile,
     billingReports
   }
-}
-
-async function readReviewFile(file) {
-  const target = path.resolve(String(file))
-  let parsed
-  try {
-    parsed = JSON.parse(await fs.readFile(target, 'utf8'))
-  } catch (error) {
-    throw new Error(`Could not read the plan review file ${target}: ${error.message}`)
-  }
-  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.coverage) || !Array.isArray(parsed.gaps)) {
-    throw new Error(`The plan review file ${target} must contain coverage and gaps arrays.`)
-  }
-  return parsed
 }
 
 function findTicket(tickets, value) {
