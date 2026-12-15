@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parseCliArgs } from './lib/util.js'
 import { readCliDescription, readCliMessage, readCliTextFile } from './lib/cli-message.js'
-import { buildBacklogRevisionMessage, changedSummaryFiles, readReviewFile, snapshotSummaryFiles } from './lib/backlog-revision.js'
-import { validateArtifactFiles } from './lib/artifact-contracts.js'
+import { buildBacklogRevisionMessage, buildBacklogRevisionRepairMessage, changedSummaryFiles, readReviewFile, restoreSummaryFiles, snapshotSummaryFiles } from './lib/backlog-revision.js'
+import { inspectArtifactFiles } from './lib/artifact-contracts.js'
 import { validateBillingFiles } from './lib/billing.js'
 import { loadConfig } from './lib/config.js'
 import { auditConfig, formatConfigReport } from './lib/config-audit.js'
@@ -141,16 +141,39 @@ async function runRevise({ config, stateStore, options, log }) {
     logFile
   })
 
-  const output = String(result.stdout ?? '').trim()
-  const stderr = String(result.stderr ?? '').trim()
+  let output = String(result.stdout ?? '').trim()
+  let stderr = String(result.stderr ?? '').trim()
   if (result.code !== 0) {
     const failure = [stderr, output].filter(Boolean).join('\n')
     throw new Error(`The planner could not revise the backlog.${failure ? `\n${failure.slice(0, 6000)}` : ''}\nSee ${logFile}`)
   }
 
-  await validateArtifactFiles([briefPath], 'brief')
-  await validateArtifactFiles([backlogPath], 'backlog')
-  await validateBillingFiles([backlogPath])
+  let errors = await validateSummaryDocuments(briefPath, backlogPath)
+  if (errors.length > 0) {
+    const repair = await continueSession({
+      config,
+      session,
+      message: buildBacklogRevisionRepairMessage(errors),
+      agent: config.agents.planner,
+      logFile
+    })
+    const repairOutput = String(repair.stdout ?? '').trim()
+    const repairStderr = String(repair.stderr ?? '').trim()
+    output = [output, repairOutput].filter(Boolean).join('\n')
+    stderr = repairStderr || stderr
+    if (repair.code !== 0) {
+      await restoreSummaryFiles(snapshot)
+      const failure = [repairStderr, repairOutput].filter(Boolean).join('\n')
+      throw new Error(`The planner could not repair the revised summary documents. Restored the pre-revision brief and backlog.${failure ? `\n${failure.slice(0, 6000)}` : ''}\nSee ${logFile}`)
+    }
+    errors = await validateSummaryDocuments(briefPath, backlogPath)
+  }
+
+  if (errors.length > 0) {
+    await restoreSummaryFiles(snapshot)
+    throw new Error(`The revised summary documents break the artifact contract. Restored the pre-revision brief and backlog.\n${errors.join('\n')}\nSee ${logFile}`)
+  }
+
   const summaryDocs = await changedSummaryFiles(snapshot, config.repoPath)
   await log?.(`Revised ${summaryDocs.length} summary document(s) for ${feature}.`)
 
@@ -164,6 +187,21 @@ async function runRevise({ config, stateStore, options, log }) {
     reviewFile: review ? path.resolve(String(options.reviewFile)) : null,
     logFile
   }
+}
+
+async function validateSummaryDocuments(briefPath, backlogPath) {
+  const errors = []
+  const brief = await inspectArtifactFiles([briefPath], 'brief')
+  errors.push(...brief.errors.map(item => item.message))
+  const backlog = await inspectArtifactFiles([backlogPath], 'backlog')
+  errors.push(...backlog.errors.map(item => item.message))
+  try {
+    await validateBillingFiles([backlogPath])
+  } catch (error) {
+    const message = error?.message ?? String(error)
+    if (!errors.includes(message)) errors.push(message)
+  }
+  return errors
 }
 
 async function runSequence({ config, stateStore, options, log }) {
@@ -620,8 +658,10 @@ branches clean updates the local base branch and deletes only branches fully mer
 
 revise continues the retained backlog session with a review message. Use --message-file for multi-line changes and
 --review-file to pass the structured review result with its coverage matrix and gap list. The planner applies every gap in
-place, runs a self-audit, and the core validates the brief and backlog and reports the changed summary documents. It never
-loads the original prompt, creates a new session, or approves the backlog.
+place, runs a self-audit, and the core validates the brief and backlog and reports the changed summary documents. A
+contract violation triggers one repair request in the same session; if the documents are still invalid, the pre-revision
+brief and backlog are restored and the command fails. It never loads the original prompt, creates a new session, or
+approves the backlog.
 
 revise-plan starts a planner session over the current ready-for-dev tickets and
 applies a review message in place. Use --message-file for multi-line changes. Use --review-file to pass the structured

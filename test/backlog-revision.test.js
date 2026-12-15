@@ -170,6 +170,9 @@ test('revise embeds the structured review, requires self-audit, validates artifa
   assert.match(await fs.readFile(fixture.backlog, 'utf8'), /revised/)
   const sent = await fs.readFile(stdinLog, 'utf8')
   assert.match(sent, /structured gap test/)
+  assert.match(sent, /Artifact contract/)
+  assert.match(sent, /#### Subtasks:/)
+  assert.match(sent, /Never replace `#### Subtasks:` with a bold label or bullet/)
   assert.match(sent, /Revision protocol/)
   assert.match(sent, /self-audit/)
 })
@@ -198,18 +201,85 @@ test('revise reports an empty summaryDocs list when the planner changes nothing'
   assert.equal(await fs.readFile(fixture.backlog, 'utf8'), BACKLOG)
 })
 
-test('revise rejects a planner that breaks the backlog artifact contract', async t => {
+test('revise repairs a brief and backlog that break the artifact contract', async t => {
+  const fixture = await createReviseRepo(t, `
+    import fs from 'node:fs/promises'
+    let input = ''
+    process.stdin.on('data', chunk => { input += chunk })
+    process.stdin.on('end', async () => {
+      const backlog = ${JSON.stringify('__BACKLOG__')}
+      const brief = ${JSON.stringify('__BRIEF__')}
+      const calls = ${JSON.stringify('__CALLS__')}
+      const count = Number(await fs.readFile(calls, 'utf8').catch(() => '0')) + 1
+      await fs.writeFile(calls, String(count), 'utf8')
+      await fs.writeFile(${JSON.stringify('__PROMPT__')} + '-' + count + '.md', input)
+      if (count === 1) {
+        await fs.appendFile(brief, '\\n<!-- revised -->\\n')
+        const text = (await fs.readFile(backlog, 'utf8')).replace('#### Subtasks:', '* **Subtasks:**')
+        await fs.writeFile(backlog, text + '\\n<!-- revised -->\\n')
+      } else {
+        const text = (await fs.readFile(backlog, 'utf8')).replace('* **Subtasks:**', '#### Subtasks:')
+        await fs.writeFile(backlog, text + '\\n<!-- repaired -->\\n')
+      }
+      process.stdout.write(JSON.stringify({ resolved: ['GAP-1'] }) + '\\n')
+    })
+  `)
+  const calls = path.join(fixture.repo, 'calls.txt')
+  const prompts = path.join(fixture.repo, 'prompt')
+  const script = path.join(fixture.repo, 'fake-planner.js')
+  const text = await fs.readFile(script, 'utf8')
+  await fs.writeFile(script, text
+    .replaceAll('__BACKLOG__', fixture.backlog.replaceAll('\\', '\\\\'))
+    .replaceAll('__BRIEF__', fixture.brief.replaceAll('\\', '\\\\'))
+    .replaceAll('__CALLS__', calls.replaceAll('\\', '\\\\'))
+    .replaceAll('__PROMPT__', prompts.replaceAll('\\', '\\\\')), 'utf8')
+
+  const result = spawnSync(process.execPath, [
+    cli,
+    'revise',
+    '--repo',
+    fixture.repo,
+    '--message',
+    'Apply the structured review.',
+    '--review-file',
+    fixture.reviewFile
+  ], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr + result.stdout)
+  const payload = parseResult(result.stdout)
+  assert.deepEqual(payload.summaryDocs, [
+    'tickets/backlog/history-review/backlog.md',
+    'tickets/backlog/history-review/brief.md'
+  ])
+  assert.equal(await fs.readFile(calls, 'utf8'), '2')
+  const repairPrompt = await fs.readFile(`${prompts}-2.md`, 'utf8')
+  assert.match(repairPrompt, /breaks the artifact contract/)
+  assert.match(repairPrompt, /Subtasks/)
+  const backlog = await fs.readFile(fixture.backlog, 'utf8')
+  assert.match(backlog, /^#### Subtasks:$/m)
+  assert.match(backlog, /repaired/)
+  assert.match(await fs.readFile(fixture.brief, 'utf8'), /revised/)
+})
+
+test('revise rejects a planner that breaks the backlog artifact contract and restores both summaries', async t => {
   const fixture = await createReviseRepo(t, `
     import fs from 'node:fs/promises'
     process.stdin.resume()
     process.stdin.on('end', async () => {
+      const calls = ${JSON.stringify('__CALLS__')}
+      const count = Number(await fs.readFile(calls, 'utf8').catch(() => '0')) + 1
+      await fs.writeFile(calls, String(count), 'utf8')
+      await fs.writeFile(${JSON.stringify('__BRIEF__')}, '# Broken brief\\n')
       await fs.writeFile(${JSON.stringify('__BACKLOG__')}, '# Broken backlog without required sections\\n')
       process.stdout.write(JSON.stringify({ resolved: [] }) + '\\n')
     })
   `)
+  const calls = path.join(fixture.repo, 'calls.txt')
   const script = path.join(fixture.repo, 'fake-planner.js')
   const text = await fs.readFile(script, 'utf8')
-  await fs.writeFile(script, text.replace('__BACKLOG__', fixture.backlog.replaceAll('\\', '\\\\')), 'utf8')
+  await fs.writeFile(script, text
+    .replaceAll('__BACKLOG__', fixture.backlog.replaceAll('\\', '\\\\'))
+    .replaceAll('__BRIEF__', fixture.brief.replaceAll('\\', '\\\\'))
+    .replaceAll('__CALLS__', calls.replaceAll('\\', '\\\\')), 'utf8')
   const result = spawnSync(process.execPath, [
     cli,
     'revise',
@@ -221,5 +291,47 @@ test('revise rejects a planner that breaks the backlog artifact contract', async
     fixture.reviewFile
   ], { encoding: 'utf8' })
   assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /backlog|missing|invalid/i)
+  assert.equal(await fs.readFile(calls, 'utf8'), '2')
+  assert.match(result.stderr, /Restored the pre-revision brief and backlog/)
+  assert.match(result.stderr, /missing required section|Subtasks/)
+  assert.equal(await fs.readFile(fixture.brief, 'utf8'), BRIEF)
+  assert.equal(await fs.readFile(fixture.backlog, 'utf8'), BACKLOG)
+})
+
+test('revise restores both summaries when the repair session fails', async t => {
+  const fixture = await createReviseRepo(t, `
+    import fs from 'node:fs/promises'
+    let input = ''
+    process.stdin.on('data', chunk => { input += chunk })
+    process.stdin.on('end', async () => {
+      if (input.includes('breaks the artifact contract')) {
+        process.stderr.write('repair session failed\\n')
+        process.exit(5)
+      }
+      const backlog = await fs.readFile(${JSON.stringify('__BACKLOG__')}, 'utf8')
+      await fs.writeFile(${JSON.stringify('__BACKLOG__')}, backlog.replace('#### Subtasks:', '* **Subtasks:**'))
+      await fs.appendFile(${JSON.stringify('__BRIEF__')}, '\\n<!-- touched -->\\n')
+      process.stdout.write(JSON.stringify({ resolved: [] }) + '\\n')
+    })
+  `)
+  const script = path.join(fixture.repo, 'fake-planner.js')
+  const text = await fs.readFile(script, 'utf8')
+  await fs.writeFile(script, text
+    .replaceAll('__BACKLOG__', fixture.backlog.replaceAll('\\', '\\\\'))
+    .replaceAll('__BRIEF__', fixture.brief.replaceAll('\\', '\\\\')), 'utf8')
+  const result = spawnSync(process.execPath, [
+    cli,
+    'revise',
+    '--repo',
+    fixture.repo,
+    '--message',
+    'Apply the structured review.',
+    '--review-file',
+    fixture.reviewFile
+  ], { encoding: 'utf8' })
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /could not repair/)
+  assert.match(result.stderr, /repair session failed/)
+  assert.equal(await fs.readFile(fixture.brief, 'utf8'), BRIEF)
+  assert.equal(await fs.readFile(fixture.backlog, 'utf8'), BACKLOG)
 })
