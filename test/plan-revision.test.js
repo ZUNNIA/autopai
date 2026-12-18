@@ -281,6 +281,92 @@ Fix the surface.
   assert.equal((await stateStore.load()).phase, 'approved')
 })
 
+test('revise-plan rejects and restores a ticket moved out of ready-for-dev', async t => {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-revise-move-'))
+  t.after(() => fs.rm(repo, { recursive: true, force: true }))
+  execFileSync('git', ['init'], { cwd: repo, stdio: 'ignore' })
+
+  const feature = 'history-review'
+  const readyDir = path.join(repo, 'tickets', 'ready-for-dev', feature)
+  const backlogDir = path.join(repo, 'tickets', 'backlog', feature)
+  await fs.mkdir(readyDir, { recursive: true })
+  await fs.mkdir(backlogDir, { recursive: true })
+  const ticket = path.join(readyDir, '01-native-fix.md')
+  const moved = path.join(backlogDir, '01-native-fix.md')
+  await fs.writeFile(ticket, TICKET, 'utf8')
+
+  const script = path.join(repo, 'fake-moving-planner.js')
+  await fs.writeFile(script, `
+    import fs from 'node:fs/promises'
+    await fs.rename(${JSON.stringify(ticket)}, ${JSON.stringify(moved)})
+    process.stdout.write('Moved the ticket back to backlog.\\n')
+  `, 'utf8')
+
+  await fs.writeFile(path.join(repo, 'autopai.json'), JSON.stringify({
+    runner: 'command',
+    runnerOptions: { run: [process.execPath, script], prompt: 'stdin' },
+    baseBranch: 'develop',
+    releaseBranch: 'master',
+    stateDir: 'tickets/.autopai'
+  }), 'utf8')
+
+  const config = await loadConfig(repo)
+  const stateStore = new StateStore(config)
+  const state = await stateStore.create('approve', { feature })
+  state.phase = 'approved'
+  await stateStore.save(state)
+
+  await assert.rejects(
+    runRevisePlan({ config, stateStore, options: { message: 'Move the ticket back to backlog.' }, log: () => {} }),
+    /cannot delete, rename, or move tickets between queues/
+  )
+  assert.equal(await fs.readFile(ticket, 'utf8'), TICKET)
+  assert.equal(await fs.access(moved).then(() => true, () => false), false)
+})
+
+test('revise-plan rejects and rolls back writes outside ready-for-dev and the summary documents', async t => {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-revise-scope-'))
+  t.after(() => fs.rm(repo, { recursive: true, force: true }))
+  execFileSync('git', ['init'], { cwd: repo, stdio: 'ignore' })
+
+  const feature = 'history-review'
+  const readyDir = path.join(repo, 'tickets', 'ready-for-dev', feature)
+  const backlogDir = path.join(repo, 'tickets', 'backlog', feature)
+  await fs.mkdir(readyDir, { recursive: true })
+  await fs.mkdir(backlogDir, { recursive: true })
+  const ticket = path.join(readyDir, '01-native-fix.md')
+  const outOfScope = path.join(backlogDir, 'deferred-ticket.md')
+  await fs.writeFile(ticket, TICKET, 'utf8')
+
+  const script = path.join(repo, 'fake-scope-planner.js')
+  await fs.writeFile(script, `
+    import fs from 'node:fs/promises'
+    await fs.writeFile(${JSON.stringify(outOfScope)}, '# stray ticket\\n', 'utf8')
+    process.stdout.write('Wrote a ticket outside readyDir.\\n')
+  `, 'utf8')
+
+  await fs.writeFile(path.join(repo, 'autopai.json'), JSON.stringify({
+    runner: 'command',
+    runnerOptions: { run: [process.execPath, script], prompt: 'stdin' },
+    baseBranch: 'develop',
+    releaseBranch: 'master',
+    stateDir: 'tickets/.autopai'
+  }), 'utf8')
+
+  const config = await loadConfig(repo)
+  const stateStore = new StateStore(config)
+  const state = await stateStore.create('approve', { feature })
+  state.phase = 'approved'
+  await stateStore.save(state)
+
+  await assert.rejects(
+    runRevisePlan({ config, stateStore, options: { message: 'Write outside the plan.' }, log: () => {} }),
+    /outside the allowed plan-revision scope/
+  )
+  assert.equal(await fs.access(outOfScope).then(() => true, () => false), false)
+  assert.equal(await fs.readFile(ticket, 'utf8'), TICKET)
+})
+
 test('revise-plan refuses a run that is not at the plan gate', async () => {
   const cli = await fs.readFile('src/cli.js', 'utf8')
   const pipeline = await fs.readFile('src/phases/pipeline.js', 'utf8')
@@ -301,6 +387,10 @@ test('revise-plan refuses a run that is not at the plan gate', async () => {
   assert.match(prompt, /covers/)
   assert.match(prompt, /self-audit/i)
   assert.match(prompt, /review/)
+  assert.match(prompt, /Do not delete, rename, or move ticket files/)
+  assert.match(prompt, /change which ticket queue/)
+  assert.match(prompt, /latest guidance/)
   assert.match(agent, /autopai revise-plan/)
+  assert.match(agent, /cannot delete, rename, or move tickets between queues/)
   assert.match(agent, /--include-summary/)
 })
