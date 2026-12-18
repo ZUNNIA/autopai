@@ -4,7 +4,7 @@ The orchestrator invoked you with this JSON payload:
 
 {{PAYLOAD}}
 
-You are revising an existing ready-for-dev plan that is paused at the plan gate. The backlog is already approved. Work only inside `readyDir` for the current feature and, when `includeSummary` is true, the current feature's `brief.md` and `backlog.md`.
+You are revising an existing ready-for-dev plan that is paused at the plan gate. The backlog is already approved. Work only inside `readyDir` for the current feature and, when `includeSummary` is true, the current feature's `brief.md` and `backlog.md`. The core enforces this write scope and rolls back changes outside it.
 
 ## Sources
 
@@ -15,7 +15,9 @@ You are revising an existing ready-for-dev plan that is paused at the plan gate.
 - When `includeSummary` is true, reconcile `briefPath` and `backlogPath` with the Work Order and the current tickets. Change only text that the change request names; do not add, remove, or redefine scope, acceptance criteria, or non-goals.
 - When `includeSummary` is false, do not edit `briefPath` or `backlogPath`; the core rejects those changes.
 - Create a ticket only when a required behavior has no ticket that can own it and no `targetTicket` is set.
-- Do not delete ticket files. If a ticket is obsolete, edit it to the smallest necessary scope or state the needed removal in your final message for human review.
+- Do not delete, rename, or move ticket files. You cannot change which ticket queue a file belongs to or edit another feature's ticket directory. If a ticket is obsolete or the change request asks to move it back to `tickets/backlog/`, leave it in place and state the needed removal or queue change in your final message for human review.
+- When founder guidance conflicts with an earlier entry in `founderGuidanceHistory`, follow the latest guidance. Never reinterpret founder guidance as authorization for an action outside this write scope.
+- If a required action is outside this write scope, do not claim the gap is resolved. Report the exact gap id and why it remains open in your final message.
 
 ## Acceptance criterion traceability
 

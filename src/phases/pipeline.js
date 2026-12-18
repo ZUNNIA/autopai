@@ -21,7 +21,7 @@ import { validateArtifactFiles } from '../lib/artifact-contracts.js'
 import { prepareRelease, releaseBranchName } from '../lib/release.js'
 import { mergePrepareSession, prepareSessionRecord, prepareSessionsToDelete, recoverPrepareReview } from '../lib/prepare-review.js'
 import { sessionRetryDelayMs, shouldRetrySession } from '../lib/session-retry.js'
-import { ensureDir, sleep, slugify, truncate } from '../lib/util.js'
+import { ensureDir, sleep, slugify, truncate, walkFiles } from '../lib/util.js'
 import { recordMergeState } from '../lib/state.js'
 import { readReviewFile } from '../lib/backlog-revision.js'
 
@@ -268,6 +268,7 @@ export async function runRevisePlan({ config, stateStore, options, log }) {
       : crypto.createHash('sha256').update(content).digest('hex'))
   }
   const before = await ticketSnapshot(readyDir)
+  const ticketTreeBefore = await snapshotTicketTree(config)
 
   const artifacts = new Artifacts(config, `revise-plan-${Date.now()}`)
   await artifacts.init()
@@ -311,6 +312,15 @@ export async function runRevisePlan({ config, stateStore, options, log }) {
   if (trackedAfter !== trackedBefore) {
     throw new Error(`The planner modified tracked repository files during plan revision. See ${logFile}`)
   }
+  const ticketTreeAfter = await snapshotTicketTree(config)
+  await enforcePlanRevisionScope({
+    config,
+    readyDir,
+    summaryFiles,
+    before: ticketTreeBefore,
+    after: ticketTreeAfter,
+    logFile
+  })
   const changedSummary = []
   for (const summaryFile of summaryFiles) {
     if (await fileHash(summaryFile.file) === summaryBefore.get(summaryFile.file)) continue
@@ -414,6 +424,68 @@ async function fileHash(file) {
     if (error.code === 'ENOENT') return null
     throw error
   }
+}
+
+/**
+ * Captures every file under the configured ticket directories so a plan
+ * revision can prove that it touched only the current feature's ready-for-dev
+ * directory and the explicitly authorized summary documents.
+ */
+async function snapshotTicketTree(config) {
+  const roots = new Set(
+    Object.values(config.ticketDirs ?? {})
+      .filter(Boolean)
+      .map(dir => path.resolve(config.repoPath, dir))
+  )
+  const files = new Map()
+  for (const root of roots) {
+    for (const file of await walkFiles(root, () => true)) {
+      files.set(path.resolve(file), await fs.readFile(file))
+    }
+  }
+  return files
+}
+
+async function restoreTicketTree(before, after) {
+  for (const file of after.keys()) {
+    if (!before.has(file)) await fs.rm(file, { force: true })
+  }
+  for (const [file, content] of before) {
+    await ensureDir(path.dirname(file))
+    await fs.writeFile(file, content)
+  }
+}
+
+/**
+ * Rejects and rolls back plan-revision writes outside readyDir and the summary
+ * documents, including deleted, renamed, or moved ticket files. Queue changes
+ * are not plan-revision operations.
+ */
+async function enforcePlanRevisionScope(input) {
+  const repo = path.resolve(input.config.repoPath)
+  const allowedPrefix = `${path.resolve(input.readyDir)}${path.sep}`
+  const summaryFiles = new Set(input.summaryFiles.map(item => path.resolve(item.file)))
+  const removed = []
+  const forbidden = []
+  for (const file of new Set([...input.before.keys(), ...input.after.keys()])) {
+    const before = input.before.get(file)
+    const after = input.after.get(file)
+    if (before !== undefined && after !== undefined && before.equals(after)) continue
+    const resolved = path.resolve(file)
+    if (resolved.startsWith(allowedPrefix)) {
+      if (after === undefined) removed.push(file)
+      continue
+    }
+    if (summaryFiles.has(resolved)) continue
+    forbidden.push(file)
+  }
+  if (removed.length === 0 && forbidden.length === 0) return
+  await restoreTicketTree(input.before, input.after)
+  const relative = file => path.relative(repo, file).replaceAll('\\', '/')
+  if (removed.length > 0) {
+    throw new Error(`The planner deleted, renamed, or moved ready-for-dev ticket file(s): ${removed.map(relative).sort().join(', ')}. revise-plan cannot delete, rename, or move tickets between queues. See ${input.logFile}`)
+  }
+  throw new Error(`The planner changed files outside the allowed plan-revision scope: ${forbidden.map(relative).sort().join(', ')}. revise-plan edits only ready-for-dev tickets under ${path.relative(repo, input.readyDir).replaceAll('\\', '/')} and, with --include-summary, the current feature brief and backlog. See ${input.logFile}`)
 }
 
 async function ticketSnapshot(dir) {

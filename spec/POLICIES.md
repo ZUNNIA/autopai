@@ -40,7 +40,7 @@
 ## Permissions
 
 - **executor**: may edit source and tests, commit, run build and tests. It may not push, fetch, pull, merge, rebase, force-push, change branches, run `gh`, or run `autopai`/`opencode`. It never writes or deletes files through the shell; file changes use the edit tool.
-- **planner**: may write only under the configured backlog, ready-for-dev, and ready-for-refactor directories. Read-only over source.
+- **planner**: may write only under the configured backlog, ready-for-dev, and ready-for-refactor directories. Read-only over source. During a ready-for-dev plan revision it edits only the current feature's ready-for-dev directory and, with `--include-summary`, the current feature's brief and backlog; it never deletes, renames, or moves ticket files between queues, and the core rejects and rolls back out-of-scope writes.
 - **auditor**: may write only under the configured identified and UX directories. Read-only over source and UX.
 - **operator** (agent `autopai`): may edit only `autopai.json`, `.gitignore`, and the architecture decision records (`tickets/adr/**` or `docs/adr/**`).
 - The orchestrator pushes, opens pull requests, and merges after the required checks pass.
