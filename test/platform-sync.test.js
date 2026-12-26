@@ -130,7 +130,7 @@ test('platform sync installs skills with their scripts and removes stale skill f
   const bundledTarget = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-platform-bundled-'))
   t.after(() => cleanup(bundledTarget))
   const bundled = await syncPlatform({ target: bundledTarget })
-  assert.ok(bundled.created.some(file => file.endsWith(path.join('skills', 'code-navigation', 'SKILL.md'))))
+  assert.ok(bundled.created.some(file => file.endsWith(path.join('skills', 'autopai-code-navigation', 'SKILL.md'))))
 })
 
 test('platform sync runs through the CLI with an explicit target', async t => {

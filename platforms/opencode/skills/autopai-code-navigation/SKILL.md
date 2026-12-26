@@ -1,5 +1,5 @@
 ---
-name: Code Navigation
+name: AutopAI Code Navigation
 description: Extract compact code evidence with targeted searches and bounded reads instead of opening whole files or repository trees
 ---
 
