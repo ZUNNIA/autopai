@@ -22,10 +22,55 @@ export async function readReviewFile(file) {
 }
 
 /**
+ * Compact structured plan reviews for the planner prompt. Coverage keeps every
+ * acceptance-criterion row plus every non-covered row without repeated
+ * requirement text or evidence; gaps keep only blocking or important
+ * planner-owned actions. Minor, operator, and founder gaps stay in the original
+ * review file and are not sent to the planner.
+ */
+export function compactReviewForRevision(review) {
+  const coverage = Array.isArray(review?.coverage) ? review.coverage : []
+  const gaps = Array.isArray(review?.gaps) ? review.gaps : []
+  const summary = {
+    total: coverage.length,
+    covered: coverage.filter(entry => entry.status === 'covered').length,
+    partial: coverage.filter(entry => entry.status === 'partial').length,
+    missing: coverage.filter(entry => entry.status === 'missing').length
+  }
+  return {
+    verdict: review?.verdict ?? 'revise',
+    coverageSummary: summary,
+    coverage: coverage
+      .filter(entry => /^AC-/i.test(String(entry.id)) || entry.status !== 'covered')
+      .map(entry => ({
+        id: entry.id,
+        status: entry.status,
+        tickets: Array.isArray(entry.tickets) ? entry.tickets : [],
+        ...(entry.status !== 'covered' && entry.requirement ? { requirement: entry.requirement } : {}),
+        ...(entry.status !== 'covered' && entry.note ? { note: entry.note } : {})
+      })),
+    gaps: gaps
+      .filter(gap => Boolean(gap) && gap.severity !== 'minor' && (gap.owner === undefined || gap.owner === 'planner'))
+      .map(gap => ({
+        id: gap.id,
+        severity: gap.severity,
+        ...(gap.owner ? { owner: gap.owner } : {}),
+        ...(gap.scope ? { scope: gap.scope } : {}),
+        ...(gap.coverageId ? { coverageId: gap.coverageId } : {}),
+        ...(gap.knownGapId ? { knownGapId: gap.knownGapId } : {}),
+        ...(Array.isArray(gap.evidence) && gap.evidence.length > 0 ? { evidence: gap.evidence } : {}),
+        ...(gap.coverageId ? {} : { requirement: gap.requirement }),
+        requiredChange: gap.requiredChange,
+        ...(gap.upstreamAmendment ? { upstreamAmendment: gap.upstreamAmendment } : {})
+      }))
+  }
+}
+
+/**
  * Builds the message sent to the retained backlog session. When a structured
- * review is present it is embedded as the authoritative gap list, followed by
- * the artifact contract, the revision protocol, and the mandatory self-audit
- * the planner must run.
+ * review is present its compact form is embedded as the authoritative gap list,
+ * followed by the artifact contract, the revision protocol, and the mandatory
+ * self-audit the planner must run.
  */
 export function buildBacklogRevisionMessage(message, review) {
   const parts = [String(message ?? '').trim()]
@@ -34,10 +79,10 @@ export function buildBacklogRevisionMessage(message, review) {
       '',
       '## Structured review',
       '',
-      'Treat the structured review JSON below as the authoritative change request. Apply every planner-owned gap by id inside the current feature brief.md and backlog.md. Keep existing requirement identifiers attached to the same requirements and do not add, remove, or redefine scope.',
+      'Treat the structured review JSON below as the authoritative change request. Apply every planner-owned gap by id inside the current feature brief.md and backlog.md. Minor, operator, and founder gaps are non-blocking follow-ups and are not part of this revision. Keep existing requirement identifiers attached to the same requirements and do not add, remove, or redefine scope.',
       '',
       '```json',
-      JSON.stringify(review, null, 2),
+      JSON.stringify(compactReviewForRevision(review), null, 2),
       '```'
     )
   }

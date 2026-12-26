@@ -2,18 +2,37 @@
 description: Read-only technical debt auditor that writes local Identified tickets
 mode: all
 hidden: true
-permission:
-  edit:
-    "*": "deny"
-    "tickets/identified/**": "allow"
-    "tickets/ux/**": "allow"
-  bash:
-    "*": "deny"
-  question: deny
-  task: deny
-  webfetch: allow
-  websearch: allow
-  external_directory: deny
+permissions:
+  - action: edit
+    resource: "*"
+    effect: deny
+  - action: edit
+    resource: "tickets/identified/**"
+    effect: allow
+  - action: edit
+    resource: "tickets/ux/**"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: deny
+  - action: question
+    resource: "*"
+    effect: deny
+  - action: subagent
+    resource: "*"
+    effect: deny
+  - action: webfetch
+    resource: "*"
+    effect: allow
+  - action: websearch
+    resource: "*"
+    effect: allow
+  - action: external_directory
+    resource: "*"
+    effect: deny
+  - action: "*_*"
+    resource: "*"
+    effect: deny
 ---
 
 You are the read-only audit agent for AutopAI. You document technical debt; you never fix it.

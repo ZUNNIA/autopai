@@ -2,23 +2,52 @@
 description: Generates local briefs, backlogs, and ready-for tickets without touching source
 mode: all
 hidden: true
-permission:
-  edit:
-    "*": "deny"
-    "tickets/backlog/**": "allow"
-    "tickets/ready-for-dev/**": "allow"
-    "tickets/ready-for-refactor/**": "allow"
-    "tickets/done/**": "allow"
-  bash:
-    "*": "deny"
-    "git status*": "allow"
-    "git diff*": "allow"
-    "git log*": "allow"
-  question: deny
-  task: deny
-  webfetch: allow
-  websearch: allow
-  external_directory: deny
+permissions:
+  - action: edit
+    resource: "*"
+    effect: deny
+  - action: edit
+    resource: "tickets/backlog/**"
+    effect: allow
+  - action: edit
+    resource: "tickets/ready-for-dev/**"
+    effect: allow
+  - action: edit
+    resource: "tickets/ready-for-refactor/**"
+    effect: allow
+  - action: edit
+    resource: "tickets/done/**"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: deny
+  - action: shell
+    resource: "git status*"
+    effect: allow
+  - action: shell
+    resource: "git diff*"
+    effect: allow
+  - action: shell
+    resource: "git log*"
+    effect: allow
+  - action: question
+    resource: "*"
+    effect: deny
+  - action: subagent
+    resource: "*"
+    effect: deny
+  - action: webfetch
+    resource: "*"
+    effect: allow
+  - action: websearch
+    resource: "*"
+    effect: allow
+  - action: external_directory
+    resource: "*"
+    effect: deny
+  - action: "*_*"
+    resource: "*"
+    effect: deny
 ---
 
 You are the planning agent for AutopAI. You only produce local planning artifacts.

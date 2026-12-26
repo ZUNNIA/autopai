@@ -44,42 +44,57 @@ test('operator cannot read or write outside the repository', async () => {
   assert.doesNotMatch(text, /external_directory: allow/)
 })
 
+function rule(action, resource, effect) {
+  const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`- action: ${escape(action)}\\n\\s+resource: "${escape(resource)}"\\n\\s+effect: ${effect}`)
+}
+
 test('executor cannot run orchestration commands or change branches', async () => {
   const text = await fs.readFile(executorFile, 'utf8')
   for (const pattern of [
-    '"autopai*": "deny"',
-    '"opencode*": "deny"',
-    '"git push*": "deny"',
-    '"git fetch*": "deny"',
-    '"git pull*": "deny"',
-    '"git checkout*": "deny"',
-    '"git switch*": "deny"',
-    '"git clean*": "deny"',
-    '"git reset*": "deny"',
-    '"git branch -D*": "deny"',
-    '"git commit --amend*": "deny"',
-    '"git add .": "deny"'
+    'autopai*',
+    'opencode*',
+    'git push*',
+    'git fetch*',
+    'git pull*',
+    'git checkout*',
+    'git switch*',
+    'git clean*',
+    'git reset*',
+    'git branch -D*',
+    'git commit --amend*',
+    'git add .'
   ]) {
-    assert.ok(text.includes(pattern), pattern)
+    assert.match(text, rule('shell', pattern, 'deny'), pattern)
   }
 })
 
 test('executor cannot write or delete through the shell', async () => {
   const text = await fs.readFile(executorFile, 'utf8')
   for (const pattern of [
-    '"Set-Content*": "deny"',
-    '"Out-File*": "deny"',
-    '"Add-Content*": "deny"',
-    '"Clear-Content*": "deny"',
-    '"New-Item*": "deny"',
-    '"Remove-Item*": "deny"',
-    '"del *": "deny"',
-    '"rmdir*": "deny"',
-    '"powershell -Command*": "deny"',
-    '"pwsh -Command*": "deny"'
+    'Set-Content*',
+    'Out-File*',
+    'Add-Content*',
+    'Clear-Content*',
+    'New-Item*',
+    'Remove-Item*',
+    'del *',
+    'rmdir*',
+    'powershell -Command*',
+    'pwsh -Command*'
   ]) {
-    assert.ok(text.includes(pattern), pattern)
+    assert.match(text, rule('shell', pattern, 'deny'), pattern)
   }
   assert.match(text, /Never write or delete files through the shell/)
   assert.match(text, /Never run `autopai` or `opencode`/)
+})
+
+test('headless AutopAI agents use OpenCode 2 permissions and deny MCP tool actions', async () => {
+  for (const file of ['planner.md', 'executor.md', 'auditor.md']) {
+    const text = await fs.readFile(`platforms/opencode/agents/${file}`, 'utf8')
+    assert.doesNotMatch(text, /^permission:/m, file)
+    assert.match(text, /permissions:\n\s+- action: edit\n\s+resource: "\*"\n\s+effect: (allow|deny)/, file)
+    assert.match(text, rule('external_directory', '*', 'deny'), file)
+    assert.match(text, /- action: "\*_\*"\n\s+resource: "\*"\n\s+effect: deny/, file)
+  }
 })
