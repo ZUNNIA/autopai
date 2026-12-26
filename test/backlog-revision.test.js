@@ -175,6 +175,8 @@ test('revise embeds the structured review, requires self-audit, validates artifa
   assert.match(sent, /Never replace `#### Subtasks:` with a bold label or bullet/)
   assert.match(sent, /Revision protocol/)
   assert.match(sent, /self-audit/)
+  assert.match(sent, /Resolve contradictions at their source/)
+  assert.match(sent, /Never resolve a gap by adding a note that records a known divergence/)
 })
 
 test('revise reports an empty summaryDocs list when the planner changes nothing', async t => {

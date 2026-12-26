@@ -53,9 +53,9 @@ export function buildBacklogRevisionMessage(message, review) {
     '## Revision protocol',
     '',
     '- Edit only the current feature brief.md and backlog.md in place. Never rewrite the whole plan from scratch and never edit source, tests, UX, CI, ADRs, or configuration.',
-    '- Address every gap in the change request, including minor gaps. Resolve contradictions across both documents so every requirement id keeps the same meaning.',
+    '- Apply every planner-owned gap in the change request. Resolve contradictions at their source across both documents so every requirement id keeps the same meaning: edit the canonical statement once and remove, update, or replace duplicated restatements instead of copying a rule into more places. Never resolve a gap by adding a note that records a known divergence from the Work Order or Decision Record; align the document or report the exact upstream amendment needed.',
     '- Normalize any existing heading or section that violates the artifact contract in the same edit while preserving the document content and requirement ids.',
-    '- After editing, re-read both files and perform a self-audit for the artifact contract structure, requirement identifier preservation, every gap resolved, no Open Questions section, and no internal contradiction.',
+    '- After editing, re-read both files and perform a self-audit for the artifact contract structure, requirement identifier preservation, every gap resolved, no Open Questions section, no internal contradiction, and no duplicated contradictory restatement or recorded known divergence.',
     '- If the orchestrator sends contract errors after your edit, repair only those structural violations in place and preserve every gap resolution.',
     '- In your final message list every gap id and whether it is resolved or why it remains open, then list the changed files.'
   )
