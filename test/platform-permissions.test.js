@@ -46,7 +46,7 @@ test('operator cannot read or write outside the repository', async () => {
 
 function rule(action, resource, effect) {
   const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(`- action: ${escape(action)}\\n\\s+resource: "${escape(resource)}"\\n\\s+effect: ${effect}`)
+  return new RegExp(`- action: ${escape(action)}\\r?\\n\\s+resource: "${escape(resource)}"\\r?\\n\\s+effect: ${effect}`)
 }
 
 test('executor cannot run orchestration commands or change branches', async () => {
@@ -93,8 +93,8 @@ test('headless AutopAI agents use OpenCode 2 permissions and deny MCP tool actio
   for (const file of ['planner.md', 'executor.md', 'auditor.md']) {
     const text = await fs.readFile(`platforms/opencode/agents/${file}`, 'utf8')
     assert.doesNotMatch(text, /^permission:/m, file)
-    assert.match(text, /permissions:\n\s+- action: edit\n\s+resource: "\*"\n\s+effect: (allow|deny)/, file)
+    assert.match(text, /permissions:\r?\n\s+- action: edit\r?\n\s+resource: "\*"\r?\n\s+effect: (allow|deny)/, file)
     assert.match(text, rule('external_directory', '*', 'deny'), file)
-    assert.match(text, /- action: "\*_\*"\n\s+resource: "\*"\n\s+effect: deny/, file)
+    assert.match(text, /- action: "\*_\*"\r?\n\s+resource: "\*"\r?\n\s+effect: deny/, file)
   }
 })
