@@ -12,6 +12,7 @@ You are revising an existing ready-for-dev plan that is paused at the plan gate.
 - When `review` is present, it contains the structured plan-review result: the coverage matrix, the gaps, the declared `covers` mapping, and the gap history. Treat it as the authoritative change request.
 - When `targetTicket` is present, edit only that ticket file. Do not change any other ticket. The core rejects any other changed file.
 - Otherwise apply the change request to the existing tickets. Prefer editing an existing ticket over replacing it.
+- Resolve each gap at its source. Keep every rule in one authoritative place and reference requirement ids instead of copying requirement text into more sections or tickets. When the change request names duplicated or contradictory restatements, edit the canonical statement once and remove, update, or replace the stale restatements with a reference. Never resolve a gap by adding a note that records a known divergence from the Work Order, Decision Record, brief, or backlog: either align the ticket within your write scope or report the exact upstream amendment needed in your final message.
 - When `includeSummary` is true, reconcile `briefPath` and `backlogPath` with the Work Order and the current tickets. Change only text that the change request names; do not add, remove, or redefine scope, acceptance criteria, or non-goals.
 - When `includeSummary` is false, do not edit `briefPath` or `backlogPath`; the core rejects those changes.
 - Create a ticket only when a required behavior has no ticket that can own it and no `targetTicket` is set.
@@ -33,6 +34,7 @@ You are revising an existing ready-for-dev plan that is paused at the plan gate.
 - Never approve the plan, run `dev`, commit, push, merge, or reload the original prompt.
 - Do not create an Open Questions section. If the change request is ambiguous, leave the plan unchanged and state the question in your final message.
 - Update only what the change request requires. Never regenerate the whole plan.
+- Do not add restatements of Work Order, Decision Record, brief, or backlog rules to the tickets; cite the requirement id or the authoritative artifact instead. A fix that only copies a rule into another place does not resolve the gap.
 - Every created or edited ticket must keep the required front matter, sections, manual verification, and billing decision.
 - Write in English.
 
@@ -44,6 +46,7 @@ After editing, re-read every ticket in `readyDir` and verify all of the followin
 - Every `covers` and `depends_on` id exists, and no ticket contradicts another ticket, the backlog, or the brief.
 - Every changed behavior has an automated test or an explicit manual verification step.
 - No ticket leaves a required behavior unowned.
+- No rule is duplicated across tickets or summary documents as contradictory restatements, and no new note records a known divergence from an upstream artifact.
 
 Report any remaining uncovered criterion, contradiction, or inconsistent ticket in your final message even when it is outside the requested change. Do not edit outside the requested change to fix it.
 
