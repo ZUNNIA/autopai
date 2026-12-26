@@ -133,6 +133,17 @@ test('platform sync installs skills with their scripts and removes stale skill f
   assert.ok(bundled.created.some(file => file.endsWith(path.join('skills', 'autopai-code-navigation', 'SKILL.md'))))
 })
 
+test('global AGENTS rules stay compact and delegate details to the workflow skill', async () => {
+  const agents = await fs.readFile('AGENTS.md', 'utf8')
+  const skill = await fs.readFile('platforms/opencode/skills/autopai-workflow/SKILL.md', 'utf8')
+  assert.ok(Buffer.byteLength(agents, 'utf8') <= 6000, `AGENTS.md is ${Buffer.byteLength(agents, 'utf8')} bytes`)
+  assert.match(agents, /autopai-workflow/)
+  assert.match(skill, /gh pr merge <N> --merge --subject/)
+  assert.match(skill, /NEVER execute `git push`, `git merge`, or `git rebase`/)
+  assert.match(skill, /This change requires an Architecture Decision Record/)
+  assert.match(skill, /tickets\/\.autopai/)
+})
+
 test('platform sync runs through the CLI with an explicit target', async t => {
   const target = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-platform-cli-'))
   t.after(() => cleanup(target))
