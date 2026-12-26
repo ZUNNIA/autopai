@@ -97,8 +97,8 @@ Copy every file below from the repository. Do not rewrite the contents.
 - `platforms/opencode/commands/autopai-run.md`
 - `platforms/opencode/commands/autopai-status.md`
 - `platforms/opencode/commands/ux-review.md`
-- `platforms/opencode/skills/code-navigation/SKILL.md`
-- `platforms/opencode/skills/code-navigation/scripts/outline.mjs`
+- `platforms/opencode/skills/autopai-code-navigation/SKILL.md`
+- `platforms/opencode/skills/autopai-code-navigation/scripts/outline.mjs`
 
 ### Core
 
