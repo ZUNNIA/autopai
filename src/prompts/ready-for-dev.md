@@ -14,6 +14,9 @@ Before writing any tickets, understand the current project context.
 
 ## PHASE 2: Ticket Generation
 For each main task, or complex subtask, in the backlog, generate an independent technical ticket.
+
+Every ready-for-dev ticket must be executable by the executor. Never create a ticket owned by the operator, founder, or secretariat: operator prerequisites, founder decisions, secretariat workflows, and protected-path changes such as `autopai.json`, `.github/**`, ADRs, or rulebook files cannot be performed by the executor. Keep those items as backlog prerequisites, Work Order constraints, or Decision Record entries and report the required owner action instead of creating a ticket that the development loop will dispatch to the executor and immediately block.
+
 **OUTPUT INSTRUCTION:** Create one Markdown file per ticket in English under `outputDir`, or by default in `tickets/ready-for-dev/[feature]/[number-of-ticket]-[ticket-name].md`.
 
 ## Front Matter (MANDATORY)
