@@ -42,3 +42,12 @@ test('open questions stay in the chat, not in artifacts', async () => {
   assert.match(planner, /state the question in your final message/)
   assert.match(ux, /final chat message/)
 })
+
+test('ready-for-dev prompts keep non-executor work out of the executor queue', async () => {
+  const generation = await fs.readFile('src/prompts/ready-for-dev.md', 'utf8')
+  const revision = await fs.readFile('src/prompts/ready-for-dev-revision.md', 'utf8')
+  assert.match(generation, /Every ready-for-dev ticket must be executable by the executor/)
+  assert.match(generation, /Never create a ticket owned by the operator, founder, or secretariat/)
+  assert.match(revision, /Every ready-for-dev ticket must be executable by the executor/)
+  assert.match(revision, /If an existing ticket is owned by another role, do not claim the gap resolved/)
+})
