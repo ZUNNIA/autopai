@@ -108,6 +108,31 @@ test('platform sync dry-run writes nothing', async t => {
   assert.equal(await exists(path.join(fixture.target, 'AGENTS.md')), false)
 })
 
+test('platform sync installs skills with their scripts and removes stale skill files', async t => {
+  const fixture = await makeFixture('skills')
+  t.after(() => cleanup(fixture.root))
+  await fs.mkdir(path.join(fixture.source, 'skills', 'code-navigation', 'scripts'), { recursive: true })
+  await fs.writeFile(path.join(fixture.source, 'skills', 'code-navigation', 'SKILL.md'), '---\nname: Code Navigation\n---\nBody\n', 'utf8')
+  await fs.writeFile(path.join(fixture.source, 'skills', 'code-navigation', 'scripts', 'outline.mjs'), 'console.log("ok")\n', 'utf8')
+
+  const first = await syncPlatform(fixture)
+  assert.equal(first.created.length, 4)
+  assert.equal(await fs.readFile(path.join(fixture.target, 'skills', 'code-navigation', 'scripts', 'outline.mjs'), 'utf8'), 'console.log("ok")\n')
+  const second = await syncPlatform(fixture)
+  assert.equal(second.unchanged.length, 4)
+  assert.equal(second.created.length, 0)
+
+  await fs.rm(path.join(fixture.source, 'skills', 'code-navigation', 'scripts', 'outline.mjs'))
+  const removed = await syncPlatform(fixture)
+  assert.equal(removed.removed.length, 1)
+  assert.equal(await exists(path.join(fixture.target, 'skills', 'code-navigation', 'scripts', 'outline.mjs')), false)
+
+  const bundledTarget = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-platform-bundled-'))
+  t.after(() => cleanup(bundledTarget))
+  const bundled = await syncPlatform({ target: bundledTarget })
+  assert.ok(bundled.created.some(file => file.endsWith(path.join('skills', 'code-navigation', 'SKILL.md'))))
+})
+
 test('platform sync runs through the CLI with an explicit target', async t => {
   const target = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-platform-cli-'))
   t.after(() => cleanup(target))

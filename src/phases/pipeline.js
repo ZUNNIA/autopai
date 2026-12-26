@@ -23,7 +23,7 @@ import { mergePrepareSession, prepareSessionRecord, prepareSessionsToDelete, rec
 import { sessionRetryDelayMs, shouldRetrySession } from '../lib/session-retry.js'
 import { ensureDir, sleep, slugify, truncate, walkFiles } from '../lib/util.js'
 import { recordMergeState } from '../lib/state.js'
-import { readReviewFile } from '../lib/backlog-revision.js'
+import { compactReviewForRevision, readReviewFile } from '../lib/backlog-revision.js'
 
 export async function runPrepare({ config, stateStore, options, log }) {
   const feature = resolvePrepareFeature(options)
@@ -284,7 +284,7 @@ export async function runRevisePlan({ config, stateStore, options, log }) {
       readyDir,
       message,
       includeSummary,
-      review,
+      review: review ? compactReviewForRevision(review) : null,
       targetTicket: targetTicket ? {
         id: targetTicket.id,
         title: targetTicket.title,

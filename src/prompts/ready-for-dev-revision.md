@@ -9,7 +9,7 @@ You are revising an existing ready-for-dev plan that is paused at the plan gate.
 ## Sources
 
 - Read `briefPath`, `backlogPath`, and every ticket currently listed under `readyDir`.
-- When `review` is present, it contains the structured plan-review result: the coverage matrix, the gaps, the declared `covers` mapping, and the gap history. Treat it as the authoritative change request.
+- When `review` is present, it is the compact structured plan-review change request: `coverage` lists every acceptance criterion plus every non-covered requirement row (with requirement text only for non-covered rows), and `gaps` lists only planner-owned blocking or important gaps. Minor, operator, and founder gaps are non-blocking follow-ups and are not part of this payload. Treat `review` and `message` as the authoritative change request and do not ask for the omitted rows.
 - When `targetTicket` is present, edit only that ticket file. Do not change any other ticket. The core rejects any other changed file.
 - Otherwise apply the change request to the existing tickets. Prefer editing an existing ticket over replacing it.
 - Resolve each gap at its source. Keep every rule in one authoritative place and reference requirement ids instead of copying requirement text into more sections or tickets. When the change request names duplicated or contradictory restatements, edit the canonical statement once and remove, update, or replace the stale restatements with a reference. Never resolve a gap by adding a note that records a known divergence from the Work Order, Decision Record, brief, or backlog: either align the ticket within your write scope or report the exact upstream amendment needed in your final message.

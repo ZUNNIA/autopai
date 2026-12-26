@@ -97,6 +97,8 @@ Copy every file below from the repository. Do not rewrite the contents.
 - `platforms/opencode/commands/autopai-run.md`
 - `platforms/opencode/commands/autopai-status.md`
 - `platforms/opencode/commands/ux-review.md`
+- `platforms/opencode/skills/code-navigation/SKILL.md`
+- `platforms/opencode/skills/code-navigation/scripts/outline.mjs`
 
 ### Core
 
@@ -230,6 +232,7 @@ Copy every file below from the repository. Do not rewrite the contents.
 - `test/runner.test.js`
 - `test/runners.test.js`
 - `test/session-retry.test.js`
+- `test/session-telemetry.test.js`
 - `test/state.test.js`
 - `test/ticket-reconcile-cli.test.js`
 - `test/ticket-reconcile.test.js`

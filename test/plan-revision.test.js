@@ -119,9 +119,18 @@ test('revise-plan passes the structured review file to the planner', async t => 
   const reviewFile = path.join(repo, 'review.json')
   await fs.writeFile(reviewFile, JSON.stringify({
     verdict: 'revise',
-    coverage: [{ id: 'AC-1', requirement: 'The surface is empty.', status: 'missing', evidence: [], tickets: [], note: 'structured test' }],
-    gaps: [{ id: 'GAP-1', severity: 'blocking', coverageId: 'AC-1', requirement: 'Cover it.', evidence: [], requiredChange: 'Add it.' }]
+    coverage: [
+      { id: 'AC-1', requirement: 'The surface is empty.', status: 'missing', evidence: ['brief.md'], tickets: [], note: 'structured test' },
+      { id: 'AC-2', requirement: 'The covered criterion text stays out of the prompt.', status: 'covered', evidence: ['brief.md'], tickets: ['ready-for-dev/history-review/01-native-fix.md'] },
+      { id: 'SC-1', requirement: 'The covered scope text stays out of the prompt.', status: 'covered', evidence: ['brief.md'], tickets: ['ready-for-dev/history-review/01-native-fix.md'] }
+    ],
+    gaps: [
+      { id: 'GAP-1', severity: 'blocking', owner: 'planner', scope: 'tickets', coverageId: 'AC-1', requirement: 'Cover it.', evidence: ['backlog.md'], requiredChange: 'Add it.' },
+      { id: 'GAP-MINOR', severity: 'minor', owner: 'planner', scope: 'tickets', coverageId: 'AC-1', requirement: 'Minor wording.', evidence: ['backlog.md'], requiredChange: 'Ignore the minor wording gap.' },
+      { id: 'GAP-OP', severity: 'blocking', owner: 'operator', scope: 'upstream', coverageId: 'AC-1', requirement: 'Operator text.', evidence: ['work-order.md'], requiredChange: 'Ignore the operator gap.' }
+    ]
   }), 'utf8')
+  const stdinLog = path.join(repo, 'planner-stdin.txt')
 
   const script = path.join(repo, 'fake-review-planner.js')
   await fs.writeFile(script, `
@@ -129,6 +138,7 @@ test('revise-plan passes the structured review file to the planner', async t => 
     let input = ''
     process.stdin.on('data', chunk => { input += chunk })
     process.stdin.on('end', async () => {
+      await fs.writeFile(${JSON.stringify(stdinLog)}, input, 'utf8')
       if (!input.includes('structured test')) process.exit(3)
       await fs.appendFile(${JSON.stringify(ticket)}, '\\n<!-- review applied -->\\n')
       process.stdout.write(JSON.stringify({ changed: ['01-native-fix.md'] }) + '\\n')
@@ -161,6 +171,18 @@ test('revise-plan passes the structured review file to the planner', async t => 
 
   assert.match(await fs.readFile(ticket, 'utf8'), /review applied/)
   assert.deepEqual(result.changed, ['01-native-fix.md'])
+  const prompt = await fs.readFile(stdinLog, 'utf8')
+  assert.match(prompt, /structured test/)
+  assert.match(prompt, /AC-2/)
+  assert.doesNotMatch(prompt, /The covered criterion text stays out of the prompt/)
+  assert.doesNotMatch(prompt, /The covered scope text stays out of the prompt/)
+  assert.doesNotMatch(prompt, /Ignore the minor wording gap/)
+  assert.doesNotMatch(prompt, /Ignore the operator gap/)
+  const telemetryFile = result.logFile.replace(/\.log$/i, '') + '.telemetry.json'
+  const telemetry = JSON.parse(await fs.readFile(telemetryFile, 'utf8'))
+  assert.equal(telemetry.role, 'planner')
+  assert.equal(telemetry.promptBytes > 0, true)
+  assert.deepEqual(telemetry.warnings, [])
 })
 
 test('revise-plan edits summary documents only when explicitly included', async t => {

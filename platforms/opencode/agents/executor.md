@@ -2,85 +2,238 @@
 description: Executes one AutopAI work item without interactive prompts
 mode: all
 hidden: true
-permission:
-  edit:
-    "*": "allow"
-    "tickets/**": "deny"
-    ".github/**": "deny"
-    "autopai.json": "deny"
-    "AGENTS.md": "deny"
-    "opencode.json": "deny"
-    "opencode.jsonc": "deny"
-    "tickets/.autopai/pr-title.txt": "allow"
-    "tickets/.autopai/needs-human/**": "allow"
-  bash:
-    "*": "allow"
-    "autopai*": "deny"
-    "opencode*": "deny"
-    "gh *": "deny"
-    "git push*": "deny"
-    "git fetch*": "deny"
-    "git pull*": "deny"
-    "git checkout*": "deny"
-    "git switch*": "deny"
-    "git restore*": "deny"
-    "git clean*": "deny"
-    "git reset*": "deny"
-    "git stash*": "deny"
-    "git rebase*": "deny"
-    "git merge*": "deny"
-    "git cherry-pick*": "deny"
-    "git revert*": "deny"
-    "git am*": "deny"
-    "git apply*": "deny"
-    "git config*": "deny"
-    "git remote*": "deny"
-    "git branch -d*": "deny"
-    "git branch -D*": "deny"
-    "git branch -f*": "deny"
-    "git branch --delete*": "deny"
-    "git branch --force*": "deny"
-    "git tag*": "deny"
-    "git worktree*": "deny"
-    "git update-ref*": "deny"
-    "git gc*": "deny"
-    "git prune*": "deny"
-    "git submodule*": "deny"
-    "git commit --amend*": "deny"
-    "git commit -a*": "deny"
-    "git commit --all*": "deny"
-    "git add .": "deny"
-    "git add -A*": "deny"
-    "git add --all*": "deny"
-    "npm publish*": "deny"
-    "dotnet nuget push*": "deny"
-    "nuget push*": "deny"
-    "rm *": "deny"
-    "Remove-Item*": "deny"
-    "del *": "deny"
-    "erase *": "deny"
-    "rd *": "deny"
-    "rmdir*": "deny"
-    "Clear-Content*": "deny"
-    "Set-Content*": "deny"
-    "Out-File*": "deny"
-    "Add-Content*": "deny"
-    "New-Item*": "deny"
-    "Move-Item*": "deny"
-    "Copy-Item*": "deny"
-    "cp *": "deny"
-    "mv *": "deny"
-    "tee *": "deny"
-    "powershell -Command*": "deny"
-    "powershell -c*": "deny"
-    "pwsh -Command*": "deny"
-    "pwsh -c*": "deny"
-    "cmd /c*": "deny"
-  question: deny
-  task: deny
-  webfetch: allow
-  websearch: allow
-  external_directory: deny
+permissions:
+  - action: edit
+    resource: "*"
+    effect: allow
+  - action: edit
+    resource: "tickets/**"
+    effect: deny
+  - action: edit
+    resource: ".github/**"
+    effect: deny
+  - action: edit
+    resource: "autopai.json"
+    effect: deny
+  - action: edit
+    resource: "AGENTS.md"
+    effect: deny
+  - action: edit
+    resource: "opencode.json"
+    effect: deny
+  - action: edit
+    resource: "opencode.jsonc"
+    effect: deny
+  - action: edit
+    resource: "tickets/.autopai/pr-title.txt"
+    effect: allow
+  - action: edit
+    resource: "tickets/.autopai/needs-human/**"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "autopai*"
+    effect: deny
+  - action: shell
+    resource: "opencode*"
+    effect: deny
+  - action: shell
+    resource: "gh *"
+    effect: deny
+  - action: shell
+    resource: "git push*"
+    effect: deny
+  - action: shell
+    resource: "git fetch*"
+    effect: deny
+  - action: shell
+    resource: "git pull*"
+    effect: deny
+  - action: shell
+    resource: "git checkout*"
+    effect: deny
+  - action: shell
+    resource: "git switch*"
+    effect: deny
+  - action: shell
+    resource: "git restore*"
+    effect: deny
+  - action: shell
+    resource: "git clean*"
+    effect: deny
+  - action: shell
+    resource: "git reset*"
+    effect: deny
+  - action: shell
+    resource: "git stash*"
+    effect: deny
+  - action: shell
+    resource: "git rebase*"
+    effect: deny
+  - action: shell
+    resource: "git merge*"
+    effect: deny
+  - action: shell
+    resource: "git cherry-pick*"
+    effect: deny
+  - action: shell
+    resource: "git revert*"
+    effect: deny
+  - action: shell
+    resource: "git am*"
+    effect: deny
+  - action: shell
+    resource: "git apply*"
+    effect: deny
+  - action: shell
+    resource: "git config*"
+    effect: deny
+  - action: shell
+    resource: "git remote*"
+    effect: deny
+  - action: shell
+    resource: "git branch -d*"
+    effect: deny
+  - action: shell
+    resource: "git branch -D*"
+    effect: deny
+  - action: shell
+    resource: "git branch -f*"
+    effect: deny
+  - action: shell
+    resource: "git branch --delete*"
+    effect: deny
+  - action: shell
+    resource: "git branch --force*"
+    effect: deny
+  - action: shell
+    resource: "git tag*"
+    effect: deny
+  - action: shell
+    resource: "git worktree*"
+    effect: deny
+  - action: shell
+    resource: "git update-ref*"
+    effect: deny
+  - action: shell
+    resource: "git gc*"
+    effect: deny
+  - action: shell
+    resource: "git prune*"
+    effect: deny
+  - action: shell
+    resource: "git submodule*"
+    effect: deny
+  - action: shell
+    resource: "git commit --amend*"
+    effect: deny
+  - action: shell
+    resource: "git commit -a*"
+    effect: deny
+  - action: shell
+    resource: "git commit --all*"
+    effect: deny
+  - action: shell
+    resource: "git add ."
+    effect: deny
+  - action: shell
+    resource: "git add -A*"
+    effect: deny
+  - action: shell
+    resource: "git add --all*"
+    effect: deny
+  - action: shell
+    resource: "npm publish*"
+    effect: deny
+  - action: shell
+    resource: "dotnet nuget push*"
+    effect: deny
+  - action: shell
+    resource: "nuget push*"
+    effect: deny
+  - action: shell
+    resource: "rm *"
+    effect: deny
+  - action: shell
+    resource: "Remove-Item*"
+    effect: deny
+  - action: shell
+    resource: "del *"
+    effect: deny
+  - action: shell
+    resource: "erase *"
+    effect: deny
+  - action: shell
+    resource: "rd *"
+    effect: deny
+  - action: shell
+    resource: "rmdir*"
+    effect: deny
+  - action: shell
+    resource: "Clear-Content*"
+    effect: deny
+  - action: shell
+    resource: "Set-Content*"
+    effect: deny
+  - action: shell
+    resource: "Out-File*"
+    effect: deny
+  - action: shell
+    resource: "Add-Content*"
+    effect: deny
+  - action: shell
+    resource: "New-Item*"
+    effect: deny
+  - action: shell
+    resource: "Move-Item*"
+    effect: deny
+  - action: shell
+    resource: "Copy-Item*"
+    effect: deny
+  - action: shell
+    resource: "cp *"
+    effect: deny
+  - action: shell
+    resource: "mv *"
+    effect: deny
+  - action: shell
+    resource: "tee *"
+    effect: deny
+  - action: shell
+    resource: "powershell -Command*"
+    effect: deny
+  - action: shell
+    resource: "powershell -c*"
+    effect: deny
+  - action: shell
+    resource: "pwsh -Command*"
+    effect: deny
+  - action: shell
+    resource: "pwsh -c*"
+    effect: deny
+  - action: shell
+    resource: "cmd /c*"
+    effect: deny
+  - action: question
+    resource: "*"
+    effect: deny
+  - action: subagent
+    resource: "*"
+    effect: deny
+  - action: webfetch
+    resource: "*"
+    effect: allow
+  - action: websearch
+    resource: "*"
+    effect: allow
+  - action: external_directory
+    resource: "*"
+    effect: deny
+  - action: "*_*"
+    resource: "*"
+    effect: deny
 ---
 
 You execute exactly one AutopAI work item. The message contains a JSON payload; parse it before acting.

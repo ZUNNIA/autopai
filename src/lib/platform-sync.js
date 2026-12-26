@@ -5,7 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { atomicWriteJson, ensureDir, exists, readJson, walkFiles } from './util.js'
 
-const MANAGED_DIRECTORIES = ['commands', 'agents']
+const MANAGED_DIRECTORIES = ['commands', 'agents', 'skills']
 const STATE_DIRECTORY = '.autopai'
 const KEEP_BACKUPS = 10
 const AGENTS_BEGIN = '<!-- autopai:begin -->'
@@ -47,7 +47,10 @@ export async function syncPlatform(input = {}) {
   if (!await exists(source)) throw new Error(`AutopAI platform source not found: ${source}`)
 
   for (const directory of MANAGED_DIRECTORIES) {
-    const managed = await walkFiles(path.join(source, directory), file => file.endsWith('.md'))
+    const managed = await walkFiles(
+      path.join(source, directory),
+      file => directory === 'skills' || file.endsWith('.md')
+    )
     for (const file of managed) {
       const id = toPortableRelative(source, file)
       const content = await fs.readFile(file, 'utf8')

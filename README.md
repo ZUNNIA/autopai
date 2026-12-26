@@ -39,6 +39,8 @@ The same workflow is available through slash commands or natural language. The o
 - Resilient loops: local gates are retried once, failed ticket branches are reused, independent tickets continue, and dependents are skipped.
 - CI-gated merges: a pull request merges only after the required checks pass.
 - Resumable phases: state lives in local files, and a crashed run resumes where it stopped.
+- Bounded revision inputs: `revise` and `revise-plan` send only acceptance-criterion rows, non-covered rows, and planner-owned blocking or important gaps from a structured review; minor and upstream-owned gaps stay in the review file. Every session writes a `.telemetry.json` beside its log with prompt size, duration, and warnings.
+- OpenCode 2 headless safety: planner, executor, and auditor use native OpenCode 2 permissions that deny MCP tool actions, and `platform sync` installs a compact code-navigation skill for targeted code exploration.
 - Clean loops: after every merge it deletes the remote branch, fast-forwards the local base branch, and deletes the merged local branch.
 - Local artifacts: tickets, briefs, findings, and evidence never touch Git.
 - Any coding tool and any language: the generic command runner covers most CLIs, with one module only for custom protocols, and no ecosystem detection.
@@ -191,7 +193,7 @@ npm link
 autopai platform sync
 ```
 
-The command copies the AutopAI commands and agents into `~/.config/opencode/`, updates the managed block in `AGENTS.md`, and records a manifest. Every overwrite and removal is backed up under `~/.config/opencode/.autopai/backups/`, and files that AutopAI does not own are never touched. Use `--target <dir>` for a project-local installation, `--dry-run` to preview, or `--json` for the full report.
+The command copies the AutopAI commands, agents, and bundled skills into `~/.config/opencode/`, updates the managed block in `AGENTS.md`, and records a manifest. Every overwrite and removal is backed up under `~/.config/opencode/.autopai/backups/`, and files that AutopAI does not own are never touched. Use `--target <dir>` for a project-local installation, `--dry-run` to preview, or `--json` for the full report.
 
 A manual copy remains available as a fallback for the first bootstrap:
 

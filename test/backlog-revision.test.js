@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { compactReviewForRevision } from '../src/lib/backlog-revision.js'
 
 const cli = path.resolve('src/cli.js')
 
@@ -336,4 +337,77 @@ test('revise restores both summaries when the repair session fails', async t => 
   assert.match(result.stderr, /repair session failed/)
   assert.equal(await fs.readFile(fixture.brief, 'utf8'), BRIEF)
   assert.equal(await fs.readFile(fixture.backlog, 'utf8'), BACKLOG)
+})
+
+test('compactReviewForRevision keeps acceptance rows and non-covered rows while dropping minor and non-planner gaps', () => {
+  const compact = compactReviewForRevision({
+    verdict: 'revise',
+    summary: 'This summary text is not sent to the planner.',
+    coverage: [
+      { id: 'AC-1', requirement: 'Covered criterion text is omitted.', status: 'covered', evidence: ['brief.md'], tickets: ['01.md'], note: 'covered note' },
+      { id: 'AC-2', requirement: 'Missing criterion text is kept.', status: 'missing', evidence: ['brief.md'], tickets: [], note: 'missing note' },
+      { id: 'SC-1', requirement: 'Covered scope text is omitted.', status: 'covered', evidence: ['brief.md'], tickets: ['01.md'] },
+      { id: 'SC-2', requirement: 'Partial scope text is kept.', status: 'partial', evidence: ['brief.md'], tickets: ['02.md'] }
+    ],
+    gaps: [
+      { id: 'GAP-1', severity: 'blocking', owner: 'planner', scope: 'tickets', coverageId: 'AC-2', requirement: 'Requirement text is omitted when coverageId exists.', evidence: ['01.md'], requiredChange: 'Apply the blocking change.' },
+      { id: 'GAP-MINOR', severity: 'minor', owner: 'planner', coverageId: 'AC-1', requirement: 'Minor.', evidence: [], requiredChange: 'Align wording.' },
+      { id: 'GAP-OP', severity: 'important', owner: 'operator', scope: 'upstream', coverageId: 'AC-2', requirement: 'Operator.', evidence: ['work-order.md'], requiredChange: 'Amend upstream.', upstreamAmendment: 'Exact text.' },
+      { id: 'GAP-FOUNDER', severity: 'blocking', owner: 'founder', scope: 'upstream', coverageId: 'AC-2', requirement: 'Founder.', evidence: [], requiredChange: 'Decide.' }
+    ]
+  })
+  assert.deepEqual(compact.coverageSummary, { total: 4, covered: 2, partial: 1, missing: 1 })
+  assert.deepEqual(compact.coverage.map(entry => entry.id), ['AC-1', 'AC-2', 'SC-2'])
+  assert.equal('requirement' in compact.coverage[0], false)
+  assert.equal('note' in compact.coverage[0], false)
+  assert.equal(compact.coverage[1].requirement, 'Missing criterion text is kept.')
+  assert.deepEqual(compact.gaps.map(gap => gap.id), ['GAP-1'])
+  assert.equal('requirement' in compact.gaps[0], false)
+  assert.equal(JSON.stringify(compact).includes('This summary text'), false)
+})
+
+test('revise embeds the compact structured review without minor or non-planner gaps', async t => {
+  const fixture = await createReviseRepo(t, `
+    import fs from 'node:fs/promises'
+    let input = ''
+    process.stdin.on('data', chunk => { input += chunk })
+    process.stdin.on('end', async () => {
+      if (!input.includes('Add the structured gap test detail to the backlog.')) process.exit(3)
+      if (input.includes('Minor gap text.')) process.exit(4)
+      if (input.includes('Operator gap text.')) process.exit(5)
+      if (input.includes('covered requirement text')) process.exit(6)
+      await fs.appendFile(${JSON.stringify('__BRIEF__')}, '\\n<!-- revised -->\\n')
+      await fs.appendFile(${JSON.stringify('__BACKLOG__')}, '\\n<!-- revised -->\\n')
+      process.stdout.write(JSON.stringify({ resolved: ['GAP-1'] }) + '\\n')
+    })
+  `)
+  for (const file of [path.join(fixture.repo, 'fake-planner.js')]) {
+    const text = await fs.readFile(file, 'utf8')
+    await fs.writeFile(file, text
+      .replaceAll('__BRIEF__', fixture.brief.replaceAll('\\', '\\\\'))
+      .replaceAll('__BACKLOG__', fixture.backlog.replaceAll('\\', '\\\\')), 'utf8')
+  }
+  await fs.writeFile(fixture.reviewFile, JSON.stringify({
+    verdict: 'revise',
+    coverage: [
+      { id: 'AC-1', requirement: 'The surface is empty.', status: 'missing', evidence: ['brief.md'], tickets: [] },
+      { id: 'AC-2', requirement: 'covered requirement text', status: 'covered', evidence: ['brief.md'], tickets: ['01.md'] }
+    ],
+    gaps: [
+      { id: 'GAP-1', severity: 'blocking', owner: 'planner', scope: 'summary', coverageId: 'AC-1', requirement: 'The backlog must name the structured gap test.', evidence: ['backlog.md'], requiredChange: 'Add the structured gap test detail to the backlog.' },
+      { id: 'GAP-2', severity: 'minor', owner: 'planner', scope: 'summary', coverageId: 'AC-1', requirement: 'Minor gap text.', evidence: ['backlog.md'], requiredChange: 'Minor gap text.' },
+      { id: 'GAP-3', severity: 'blocking', owner: 'operator', scope: 'upstream', coverageId: 'AC-1', requirement: 'Operator gap text.', evidence: ['work-order.md'], requiredChange: 'Operator gap text.' }
+    ]
+  }), 'utf8')
+  const result = spawnSync(process.execPath, [
+    cli,
+    'revise',
+    '--repo',
+    fixture.repo,
+    '--message',
+    'Apply the structured review.',
+    '--review-file',
+    fixture.reviewFile
+  ], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr + result.stdout)
 })
