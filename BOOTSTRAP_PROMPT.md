@@ -99,6 +99,7 @@ Copy every file below from the repository. Do not rewrite the contents.
 - `platforms/opencode/commands/ux-review.md`
 - `platforms/opencode/skills/autopai-code-navigation/SKILL.md`
 - `platforms/opencode/skills/autopai-code-navigation/scripts/outline.mjs`
+- `platforms/opencode/skills/autopai-workflow/SKILL.md`
 
 ### Core
 

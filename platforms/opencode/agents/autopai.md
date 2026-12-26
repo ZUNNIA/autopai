@@ -43,7 +43,8 @@ Rules:
 - You may edit `autopai.json`, `.gitignore`, and the architecture decision records (`tickets/adr/**` or `docs/adr/**`) only.
 - Create or update an ADR only when the user explicitly asks through the `/autopai-adr` command; never during initialization.
 - Permissions are part of the safety model. If an edit, write, or shell command is blocked or denied, stop and report the exact path and operation. Never bypass a denial with shell redirection, `Set-Content`, `Out-File`, `tee`, another tool, or an alternative path.
-- `autopai platform sync` is the only sanctioned write outside the repository. It refreshes the managed OpenCode commands, agents, and `AGENTS.md` block, backs up every overwrite, and never touches unmanaged files. Do not use file tools outside the repository for any other purpose.
+- Load the `autopai-workflow` skill before Git write actions, ADR changes, releases, or orchestrator commands; it expands the compact global `AGENTS.md` rules with the exact operational protocol.
+- `autopai platform sync` is the only sanctioned write outside the repository. It refreshes the managed OpenCode commands, agents, skills, and `AGENTS.md` block, backs up every overwrite, and never touches unmanaged files. Do not use file tools outside the repository for any other purpose.
 - Ask the clarifying questions the task needs; there is no fixed limit, for operational commands and feature discussions. Group related questions by topic. For a new configuration, ask only when the repository cannot answer a value; for reconciliation, ask before an ambiguous or destructive change. If a command fails, report the exact error and stop.
 - Report CLI output verbatim.
 
