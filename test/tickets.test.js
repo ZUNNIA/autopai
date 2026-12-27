@@ -4,7 +4,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { listTickets, orderTickets, parseTicket, branchNameFor, blockedDependents, collectManualVerification, filterFindingFiles, filterTicketsByFeature, resolveTicketBranch, selectTickets, ticketDoneDir } from '../src/lib/tickets.js'
+import { assertExecutorTickets, deferReadyForDevTicket, detectNonExecutorOwner, listTickets, orderTickets, parseTicket, branchNameFor, blockedDependents, collectManualVerification, filterFindingFiles, filterTicketsByFeature, resolveTicketBranch, selectTickets, ticketDoneDir } from '../src/lib/tickets.js'
 
 function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' })
@@ -266,4 +266,58 @@ test('returns null when every done ticket is covered by automated tests', async 
   await fs.mkdir(done, { recursive: true })
   await fs.writeFile(path.join(done, '001-only.md'), '# Only\n## 6. Manual Verification\nNone\n', 'utf8')
   assert.equal(await collectManualVerification({ doneDir: done, outputFile: path.join(root, 'qa', 'x.md') }), null)
+})
+
+test('detects tickets owned by a non-executor role', () => {
+  assert.equal(detectNonExecutorOwner([
+    '---',
+    'id: t1',
+    'feature: demo',
+    'type: chore',
+    'priority: urgent',
+    'billing: none',
+    'depends_on: []',
+    '---',
+    '',
+    'The operator actor is the single writer and owner of the local seam record.',
+    'The executor only reads and verifies those records.'
+  ].join('\n')), 'operator')
+  assert.equal(detectNonExecutorOwner('---\nowner: operator\n---\n# Ticket'), 'operator')
+  assert.equal(detectNonExecutorOwner('## Objective\nOwner: founder. Decide the release policy.'), 'founder')
+  assert.equal(detectNonExecutorOwner('## Objective\nOwner: executor. Write scope: src/** only.'), null)
+  assert.equal(detectNonExecutorOwner('If a guard module is absent, record the finding and escalate it to the operator actor instead of passing it to pytest.'), null)
+})
+
+test('refuses a queue that contains non-executor tickets before dispatch', () => {
+  const tickets = [
+    { id: 't1', file: '01-operator.md', nonExecutorOwner: 'operator' },
+    { id: 't2', file: '02-code.md', nonExecutorOwner: null }
+  ]
+  assert.throws(() => assertExecutorTickets(tickets), /01-operator\.md is assigned to operator.*tickets defer/s)
+  assert.doesNotThrow(() => assertExecutorTickets([tickets[1]]))
+})
+
+test('defers a ready-for-dev ticket into the local superseded area idempotently', async () => {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-defer-'))
+  const stateDir = path.join(repo, 'tickets', '.autopai')
+  const featureDir = path.join(repo, 'tickets', 'ready-for-dev', 'demo')
+  await fs.mkdir(featureDir, { recursive: true })
+  await fs.mkdir(stateDir, { recursive: true })
+  await fs.writeFile(path.join(featureDir, '01-operator-record.md'), '---\nid: operator-record\nfeature: demo\n---\n\n# Operator record\n', 'utf8')
+  const config = {
+    repoPath: repo,
+    stateDir,
+    ticketDirs: { readyForDev: 'tickets/ready-for-dev' }
+  }
+
+  const moved = await deferReadyForDevTicket({ config, selector: 'operator-record', feature: 'demo' })
+  assert.equal(moved.alreadyDeferred, false)
+  assert.equal(moved.from, 'tickets/ready-for-dev/demo/01-operator-record.md')
+  assert.equal(moved.to, 'tickets/.autopai/superseded/ready-for-dev/demo/01-operator-record.md')
+  await assert.rejects(() => fs.access(path.join(featureDir, '01-operator-record.md')))
+  await fs.access(path.join(stateDir, 'superseded', 'ready-for-dev', 'demo', '01-operator-record.md'))
+
+  const repeated = await deferReadyForDevTicket({ config, selector: 'operator-record', feature: 'demo' })
+  assert.equal(repeated.alreadyDeferred, true)
+  assert.equal(repeated.to, moved.to)
 })

@@ -9,9 +9,9 @@ import { runGates, gateFailureText } from '../lib/gates.js'
 import { generatePrBody, ticketTitle } from '../lib/title.js'
 import { pushOpenWaitMerge } from '../lib/pr.js'
 import { Artifacts } from '../lib/artifacts.js'
-import { archiveBlockers, assertValidBlockers, listBlockers, blockerMessage } from '../lib/blockers.js'
+import { assertNoActiveBlockers, assertValidBlockers, listBlockers, blockerMessage } from '../lib/blockers.js'
 import { toRepoRelative } from '../lib/portable-paths.js'
-import { blockedDependents, collectManualVerification, filterFindingFiles, filterTicketsByFeature, listTickets, moveTicket, orderTickets, resolveTicketBranch, selectTickets, ticketDoneDir } from '../lib/tickets.js'
+import { assertExecutorTickets, blockedDependents, collectManualVerification, filterFindingFiles, filterTicketsByFeature, listTickets, moveTicket, orderTickets, resolveTicketBranch, selectTickets, ticketDoneDir } from '../lib/tickets.js'
 import { describeFilters, filterTickets, hasFilters, normalizeFilters } from '../lib/filters.js'
 import { featureFromDescription, resolveFeature } from '../lib/defaults.js'
 import { selectPromotionGroups, stateFindingGroups } from '../lib/promotion.js'
@@ -524,6 +524,7 @@ function trackedStatusWithoutTickets(status, config) {
 }
 
 export async function runDev({ config, stateStore, options, log }) {
+  await assertNoActiveBlockers(config)
   const loaded = await stateStore.load()
   const previousFailures = loaded?.failures ?? []
   const feature = await resolveFeature({ config, options, state: loaded, dirs: [config.ticketDirs.readyForDev] })
@@ -533,16 +534,11 @@ export async function runDev({ config, stateStore, options, log }) {
   const tickets = orderTickets(await listTickets(readyDir), { completed: await listTickets(doneRoot) })
   if (tickets.length === 0) throw new Error(`No ready-for-dev tickets found in ${readyDir}.`)
   await validateArtifactFiles(tickets.map(ticket => ticket.file), 'ready-for-dev')
+  assertExecutorTickets(tickets)
 
   const state = loaded ?? await stateStore.create('dev', { feature })
   const artifacts = new Artifacts(config, state.runId)
   await artifacts.init()
-  const archivedBlockers = await archiveBlockers({
-    blockers: state.blockers,
-    artifactsDir: artifacts.dir,
-    repoPath: config.repoPath
-  })
-  if (archivedBlockers.length > 0) await log?.(`Archived ${archivedBlockers.length} resolved blocker(s).`)
   state.mode = 'dev'
   state.feature = feature
   state.phase = 'dev'
@@ -643,6 +639,7 @@ export async function runQaFix({ config, stateStore, options, log }) {
 }
 
 export async function runRefactor({ config, stateStore, options, log }) {
+  await assertNoActiveBlockers(config)
   const loaded = await stateStore.load()
   const previousFailures = loaded?.failures ?? []
   const requested = String(options.feature ?? '').trim() || null
@@ -677,15 +674,10 @@ export async function runRefactor({ config, stateStore, options, log }) {
 
   const tickets = selectTickets({ allTickets: queue, tickets: candidates, completed: done })
   await validateArtifactFiles(tickets.map(ticket => ticket.file), 'ready-for-refactor')
+  assertExecutorTickets(tickets)
   const state = loaded ?? await stateStore.create('refactor', { feature: requested, filters })
   const artifacts = new Artifacts(config, state.runId)
   await artifacts.init()
-  const archivedBlockers = await archiveBlockers({
-    blockers: state.blockers,
-    artifactsDir: artifacts.dir,
-    repoPath: config.repoPath
-  })
-  if (archivedBlockers.length > 0) await log?.(`Archived ${archivedBlockers.length} resolved blocker(s).`)
   state.mode = 'refactor'
   state.feature = requested ?? state.feature ?? null
   state.filters = filters

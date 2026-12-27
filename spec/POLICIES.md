@@ -7,7 +7,7 @@
 - Commit subjects and pull request titles: `<type>: <subject>`. No scope parentheses.
 - Allowed types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore`.
 - No source PR numbers, ticket paths, ADR numbers, or issue references in branches, commits, pull requests, or merge commits.
-- A commit body must contain two to four sentences that add information beyond the subject. It never repeats, restates, or paraphrases the subject.
+- A commit body must contain two to four sentences that add information beyond the subject. It never repeats, restates, or paraphrases the subject. Merge commit bodies summarize the pull request and are exempt from the sentence count; their subject, list, and reference rules still apply.
 - Pull request and merge bodies may contain any useful detail. Bullet points, numbered lists, and list markers are forbidden in all message bodies.
 - Merge commit subject is the pull request title. The body summarizes the actual change from the pull request summary or commit subjects. It never contains branch-into-base boilerplate, CI status, coverage, or ticket/ADR/issue references.
 - The default GitHub merge message is forbidden.
@@ -34,7 +34,8 @@
 - No diagnostic reports. Audit evidence is an input to the auditor, not a deliverable.
 - Generated artifacts are written in English. No language detection.
 - Briefs, backlogs, findings, tickets, and UX proposals have structural contracts. The Core validates required sections, front matter, classifications, priorities, manual verification, and billing before the phase advances.
-- Blockers are JSON objects with `reason`, `files`, `decision`, and `suggestedAction`. Invalid blockers stop the run.
+- Blockers are JSON objects with `reason`, `files`, `decision`, and `suggestedAction`. Invalid blockers stop the run. Active blocker files keep `canApprove` false and stop `resume` and executor phases until archived with `autopai blockers resolve`.
+- Ready-for-dev and ready-for-refactor queues accept only executor-owned tickets. A ticket that declares the operator, founder, or secretariat as owner or single writer stops the phase before dispatch; defer it with `autopai tickets defer` or rewrite it as executor work.
 - Release version, changelog, and manifest updates are deterministic and never delegated to a model.
 
 ## Permissions

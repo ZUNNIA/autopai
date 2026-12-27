@@ -27,6 +27,9 @@ import { clearPlanProposal, readPlanProposal, writePlanProposal } from './lib/pl
 import { adrStatuses, createAdr } from './lib/adr.js'
 import { checkArtifacts } from './lib/artifact-check.js'
 import { inspectTickets, readReconcilePlan, reconcileTickets } from './lib/ticket-reconcile.js'
+import { assertNoActiveBlockers, listBlockers, resolveBlockers } from './lib/blockers.js'
+import { deferReadyForDevTicket, listTickets } from './lib/tickets.js'
+import { toRepoRelative } from './lib/portable-paths.js'
 import { syncPlatform } from './lib/platform-sync.js'
 
 const PHASES = ['prepare', 'approve', 'dev', 'identify', 'promote', 'refactor', 'release', 'adopt']
@@ -59,6 +62,7 @@ async function main() {
 
   if (command === 'plan') return runPlanCommand({ config, stateStore, options, log })
   if (command === 'tickets') return runTicketsCommand({ config, stateStore, options, log })
+  if (command === 'blockers') return runBlockersCommand({ config, stateStore, options, log })
 
   if (command === 'artifacts') {
     const action = String((options._ ?? [])[0] ?? '')
@@ -274,6 +278,7 @@ async function resumeRun({ config, stateStore, options, log }) {
 
   await stateStore.lock()
   try {
+    await assertNoActiveBlockers(config)
     const reconciled = reconcileMergeState(state)
     if (reconciled.changed) {
       await stateStore.save(state)
@@ -468,7 +473,81 @@ async function runTicketsCommand({ config, stateStore, options, log }) {
     return result
   }
 
-  throw new Error('Usage: autopai tickets inspect --repo <path> [--json] OR autopai tickets reconcile --repo <path> --plan <file> [--apply --confirm] [--json]')
+  if (action === 'defer') {
+    if (options.confirm !== true) throw new Error('Deferring a ticket requires --confirm.')
+    if (options.ticket === undefined || options.ticket === true || !String(options.ticket).trim()) {
+      throw new Error('Usage: autopai tickets defer --repo <path> --ticket <id> [--feature <slug>] --confirm [--json]')
+    }
+    if (await stateStore.isActiveRun()) {
+      throw new Error('Another AutopAI run is active. Stop it before deferring a ticket.')
+    }
+    await stateStore.lock()
+    try {
+      const state = await stateStore.load()
+      const feature = typeof options.feature === 'string' && options.feature.trim()
+        ? options.feature.trim()
+        : state?.feature ?? null
+      const result = await deferReadyForDevTicket({
+        config,
+        selector: String(options.ticket),
+        feature
+      })
+      if (options.json === true) {
+        process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
+      } else {
+        process.stdout.write(`Ticket: ${result.ticket}\n`)
+        if (result.alreadyDeferred) {
+          process.stdout.write(`Already deferred: ${result.to}\n`)
+        } else {
+          process.stdout.write(`Deferred: ${result.from} -> ${result.to}\n`)
+        }
+      }
+      return result
+    } finally {
+      await stateStore.unlock()
+    }
+  }
+
+  throw new Error('Usage: autopai tickets inspect --repo <path> [--json] OR autopai tickets reconcile --repo <path> --plan <file> [--apply --confirm] [--json] OR autopai tickets defer --repo <path> --ticket <id> [--feature <slug>] --confirm [--json]')
+}
+
+async function runBlockersCommand({ config, stateStore, options }) {
+  const action = String((options._ ?? [])[0] ?? '')
+  if (action !== 'resolve') {
+    throw new Error('Usage: autopai blockers resolve --repo <path> (--file <name> | --all) --confirm [--json]')
+  }
+  if (options.confirm !== true) throw new Error('Resolving blockers requires --confirm.')
+  const all = options.all === true
+  const files = options.file === undefined ? [] : (Array.isArray(options.file) ? options.file : [options.file])
+  if (!all && files.length === 0) throw new Error('Specify --file <name> or --all.')
+  if (all && files.length > 0) throw new Error('Use either --file or --all, not both.')
+  if (await stateStore.isActiveRun()) {
+    throw new Error('Another AutopAI run is active. Resolve blockers after it stops.')
+  }
+  await stateStore.lock()
+  try {
+    const result = await resolveBlockers({ config, files, all })
+    const state = await stateStore.load()
+    if (state) {
+      const resolvedFiles = new Set(result.resolved.map(item => item.from))
+      const before = Array.isArray(state.blockers) ? state.blockers : []
+      const next = before.filter(item => !resolvedFiles.has(String(item)))
+      if (next.length !== before.length) {
+        state.blockers = next
+        await stateStore.save(state)
+      }
+    }
+    if (options.json === true) {
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
+    } else {
+      for (const item of result.resolved) process.stdout.write(`Resolved: ${item.from} -> ${item.to}\n`)
+      process.stdout.write(`Resolved blockers: ${result.resolved.length}\n`)
+      process.stdout.write(`Remaining blockers: ${result.remaining.length}\n`)
+    }
+    return result
+  } finally {
+    await stateStore.unlock()
+  }
 }
 
 function printTicketsInspection(report) {
@@ -579,6 +658,10 @@ async function printStatus(state, config) {
   }
   const gate = currentGate(state)
   const paused = gate ? config.pauseAfter.includes(gate) : false
+  const activeBlockers = await listBlockers(config)
+  const blockers = activeBlockers.map(blocker => toRepoRelative(config.repoPath, blocker.file) ?? blocker.file)
+  const approvalBlockers = await gateApprovalBlockers(config, state, gate)
+  const canApprove = paused && blockers.length === 0 && approvalBlockers.length === 0
   const summary = {
     runId: state.runId,
     mode: state.mode,
@@ -590,7 +673,8 @@ async function printStatus(state, config) {
     scopes: state.scopes?.length ?? 0,
     completedPhases: state.completedPhases,
     failures: state.failures ?? [],
-    blockers: state.blockers ?? [],
+    blockers,
+    approvalBlockers,
     filters: normalizeFilters(state.filters ?? {}),
     sessions: (state.sessions ?? []).map(session => ({
       kind: session.kind,
@@ -599,12 +683,49 @@ async function printStatus(state, config) {
     })),
     gate,
     paused,
-    canApprove: paused,
+    canApprove,
     pauseAfter: config.pauseAfter,
     worktree,
     stateWarnings: mergeStateIssues(state)
   }
   process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`)
+}
+
+/**
+ * Reports the deterministic reasons the current human gate cannot be approved.
+ * At the plan gate an operator-owned ticket would be dispatched to the
+ * executor and stop at its first session, so the gate stays closed until the
+ * ticket is rewritten or deferred.
+ */
+async function gateApprovalBlockers(config, state, gate) {
+  if (gate !== 'plan' && gate !== 'promotion') return []
+  const blockers = []
+  if (gate === 'plan') {
+    const feature = String(state.feature ?? '').trim()
+    if (!feature) return ['The plan gate has no feature recorded in state.json.']
+    const dir = path.join(config.repoPath, config.ticketDirs.readyForDev, feature)
+    try {
+      for (const ticket of await listTickets(dir)) {
+        if (!ticket.nonExecutorOwner) continue
+        const file = toRepoRelative(config.repoPath, ticket.file) ?? ticket.file
+        blockers.push(`${file} is assigned to ${ticket.nonExecutorOwner}, not to the executor.`)
+      }
+    } catch (error) {
+      blockers.push(`Could not inspect ready-for-dev tickets in ${dir}: ${error.message}`)
+    }
+    return blockers
+  }
+  const dir = path.join(config.repoPath, config.ticketDirs.readyForRefactor)
+  try {
+    for (const ticket of await listTickets(dir)) {
+      if (!ticket.nonExecutorOwner) continue
+      const file = toRepoRelative(config.repoPath, ticket.file) ?? ticket.file
+      blockers.push(`${file} is assigned to ${ticket.nonExecutorOwner}, not to the executor.`)
+    }
+  } catch (error) {
+    blockers.push(`Could not inspect ready-for-refactor tickets in ${dir}: ${error.message}`)
+  }
+  return blockers
 }
 
 function printHelp() {
@@ -633,6 +754,8 @@ Usage:
   autopai artifacts check --repo <path> [--json]
   autopai tickets inspect --repo <path> [--json]
   autopai tickets reconcile --repo <path> --plan <file> [--apply --confirm] [--json]
+  autopai tickets defer --repo <path> --ticket <id> [--feature <slug>] --confirm [--json]
+  autopai blockers resolve --repo <path> (--file <name> | --all) --confirm [--json]
   autopai config check --repo <path> [--json] [--strict]
   autopai config reconcile --repo <path> [--apply] [--json]
   autopai platform sync [--target <dir>] [--dry-run] [--json]
@@ -715,6 +838,14 @@ moves delivered duplicates to done, archives superseded pending tickets and
 stale findings, repairs depends_on, and archives resolved blockers. It locks the
 run, backs up every touched file, writes a journal, and verifies the final queue.
 A dry run is the default and writes nothing.
+autopai tickets defer moves one ready-for-dev ticket out of the executor queue
+into the local superseded area after --confirm, so an operator-owned or
+unexecutable ticket no longer blocks or misleads the plan gate.
+
+autopai blockers resolve archives active files under needs-human and clears
+them from state.blockers after --confirm. status reports active blockers and
+canApprove stays false while any remain; resume and dev refuse to start until
+they are resolved and archived.
 
 autopai config check audits autopai.json against the schema without writing:
 it reports missing defaults, unknown or deprecated fields, invalid types, paths,

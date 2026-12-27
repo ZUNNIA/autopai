@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import * as git from '../lib/git.js'
 import { runSession } from '../lib/session.js'
-import { listBlockers, blockerMessage } from '../lib/blockers.js'
+import { assertNoActiveBlockers, listBlockers, blockerMessage } from '../lib/blockers.js'
 import { scanBranch, scanRepositoryFiles, formatViolations } from '../lib/policy.js'
 import { runGates, gateFailureText } from '../lib/gates.js'
 import { clearAgentTitle, deriveTitle, generatePrBody, resolveTitle } from '../lib/title.js'
@@ -18,6 +18,7 @@ const ALLOWED_UNTRACKED = ['autopai.json', 'tickets/', '.autopai/']
  * drives it through push, pull request, CI, and merge.
  */
 export async function runAdopt({ config, stateStore, options, log }) {
+  await assertNoActiveBlockers(config)
   const branch = String(options.branch ?? await git.currentBranch(config.repoPath)).trim()
   const baseBranch = String(options.base ?? config.baseBranch)
   if (!branch) throw new Error('No branch was provided and the repository is not on a branch.')

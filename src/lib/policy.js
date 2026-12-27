@@ -43,7 +43,7 @@ export function validateBranchName(branch) {
  * forbidden because the orchestrator must keep Git artifacts independent from
  * local work items.
  */
-export function validateCommitMessage(message) {
+export function validateCommitMessage(message, { merge = false } = {}) {
   const violations = []
   const text = String(message ?? '').trim()
   if (!text) {
@@ -74,9 +74,12 @@ export function validateCommitMessage(message) {
     if (LIST_LINE_RE.test(body)) {
       violations.push({ code: 'commit-body-list', message: 'Commit body must use prose; bullet and numbered lists are forbidden.' })
     }
-    const sentences = body.match(/[.!?](?=\s|$)/g)?.length ?? 0
-    if (sentences < 2 || sentences > 4) {
-      violations.push({ code: 'commit-body-sentences', message: 'Commit body must contain two to four sentences.' })
+    // Merge commit bodies summarize the pull request, which may contain any useful detail.
+    if (!merge) {
+      const sentences = body.match(/[.!?](?=\s|$)/g)?.length ?? 0
+      if (sentences < 2 || sentences > 4) {
+        violations.push({ code: 'commit-body-sentences', message: 'Commit body must contain two to four sentences.' })
+      }
     }
   }
   return violations
@@ -160,7 +163,9 @@ export function scanAddedLines(diff) {
 export function scanBranch({ branch, commits, diff }) {
   const violations = [...validateBranchName(branch)]
   for (const commit of commits ?? []) {
-    violations.push(...validateCommitMessage(commit.message ?? commit.subject ?? ''))
+    violations.push(...validateCommitMessage(commit.message ?? commit.subject ?? '', {
+      merge: commit.isMerge === true
+    }))
   }
   violations.push(...scanAddedLines(diff))
   return violations
