@@ -186,6 +186,50 @@ test('status reports active blockers and non-executor tickets at the plan gate',
   assert.deepEqual(status.blockers, ['tickets/.autopai/needs-human/blocked.json'])
   assert.equal(status.approvalBlockers.length, 1)
   assert.match(status.approvalBlockers[0], /01-operator-record\.md is assigned to operator/)
+  assert.equal(status.executorBlockers.length, 1)
+  assert.match(status.executorBlockers[0].file, /01-operator-record\.md$/)
+  assert.equal(status.executorBlockers[0].id, 'operator-record')
+  assert.equal(status.executorBlockers[0].owner, 'operator')
+  assert.match(status.executorBlockers[0].message, /is assigned to operator, not to the executor/)
+})
+
+test('status reports non-executor ready-for-dev tickets during dev before resume', async () => {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-status-dev-'))
+  const stateDir = path.join(repo, 'tickets', '.autopai')
+  const featureDir = path.join(repo, 'tickets', 'ready-for-dev', 'demo')
+  await fs.mkdir(stateDir, { recursive: true })
+  await fs.mkdir(featureDir, { recursive: true })
+  await fs.writeFile(path.join(repo, 'autopai.json'), JSON.stringify({ runner: 'opencode' }), 'utf8')
+  await fs.writeFile(path.join(stateDir, 'state.json'), JSON.stringify({
+    mode: 'dev',
+    phase: 'dev',
+    feature: 'demo',
+    completedPhases: ['prepare', 'backlog', 'approve'],
+    failures: [],
+    blockers: []
+  }), 'utf8')
+  await fs.writeFile(path.join(featureDir, '01-pre-start.md'), [
+    '---',
+    'id: pre-start',
+    'feature: demo',
+    'type: chore',
+    'priority: urgent',
+    'billing: none',
+    'depends_on: []',
+    '---',
+    '',
+    'The operator actor is the single writer and owner of the local seam record.',
+    'The executor only reads and verifies those records.'
+  ].join('\n'), 'utf8')
+
+  const output = execFileSync(process.execPath, [cli, 'status', '--repo', repo], { encoding: 'utf8' })
+  const status = JSON.parse(output)
+  assert.equal(status.gate, null)
+  assert.deepEqual(status.approvalBlockers, [])
+  assert.equal(status.executorBlockers.length, 1)
+  assert.equal(status.executorBlockers[0].id, 'pre-start')
+  assert.equal(status.executorBlockers[0].owner, 'operator')
+  assert.match(status.executorBlockers[0].message, /01-pre-start\.md is assigned to operator/)
 })
 
 test('refuses resume while a blocker is active and archives it with blockers resolve', async () => {

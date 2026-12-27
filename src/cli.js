@@ -28,7 +28,7 @@ import { adrStatuses, createAdr } from './lib/adr.js'
 import { checkArtifacts } from './lib/artifact-check.js'
 import { inspectTickets, readReconcilePlan, reconcileTickets } from './lib/ticket-reconcile.js'
 import { assertNoActiveBlockers, listBlockers, resolveBlockers } from './lib/blockers.js'
-import { deferReadyForDevTicket, listTickets } from './lib/tickets.js'
+import { deferReadyForDevTicket, listTickets, nonExecutorTicketMessage } from './lib/tickets.js'
 import { toRepoRelative } from './lib/portable-paths.js'
 import { syncPlatform } from './lib/platform-sync.js'
 
@@ -551,6 +551,7 @@ async function runBlockersCommand({ config, stateStore, options }) {
 }
 
 function printTicketsInspection(report) {
+  process.stdout.write(`Ready for dev: ${report.readyForDev.length}\n`)
   process.stdout.write(`Ready for refactor: ${report.readyForRefactor.length}\n`)
   process.stdout.write(`Done: ${report.done.length}\n`)
   process.stdout.write(`Identified findings: ${report.identified.length}\n`)
@@ -660,7 +661,8 @@ async function printStatus(state, config) {
   const paused = gate ? config.pauseAfter.includes(gate) : false
   const activeBlockers = await listBlockers(config)
   const blockers = activeBlockers.map(blocker => toRepoRelative(config.repoPath, blocker.file) ?? blocker.file)
-  const approvalBlockers = await gateApprovalBlockers(config, state, gate)
+  const executorBlockers = await collectExecutorBlockers(config, state, gate)
+  const approvalBlockers = await gateApprovalBlockers(config, state, gate, executorBlockers)
   const canApprove = paused && blockers.length === 0 && approvalBlockers.length === 0
   const summary = {
     runId: state.runId,
@@ -674,6 +676,7 @@ async function printStatus(state, config) {
     completedPhases: state.completedPhases,
     failures: state.failures ?? [],
     blockers,
+    executorBlockers,
     approvalBlockers,
     filters: normalizeFilters(state.filters ?? {}),
     sessions: (state.sessions ?? []).map(session => ({
@@ -692,40 +695,56 @@ async function printStatus(state, config) {
 }
 
 /**
+ * Collects non-executor tickets from the queue the current run can dispatch.
+ * Status reports them at every phase so an operator-owned ticket is visible
+ * before `resume` reaches the dispatch guard.
+ */
+async function collectExecutorBlockers(config, state, gate) {
+  const feature = String(state.feature ?? '').trim()
+  const dirs = []
+  if (gate === 'promotion' || gate === 'refactor' || state.mode === 'refactor') {
+    dirs.push(path.join(config.repoPath, config.ticketDirs.readyForRefactor))
+  } else if (feature) {
+    dirs.push(path.join(config.repoPath, config.ticketDirs.readyForDev, feature))
+  }
+  const blockers = []
+  for (const dir of dirs) {
+    const relativeDir = toRepoRelative(config.repoPath, dir) ?? dir
+    try {
+      for (const ticket of await listTickets(dir)) {
+        if (!ticket.nonExecutorOwner) continue
+        const file = toRepoRelative(config.repoPath, ticket.file) ?? ticket.file
+        blockers.push({
+          file,
+          id: ticket.id,
+          owner: ticket.nonExecutorOwner,
+          message: nonExecutorTicketMessage(file, ticket.nonExecutorOwner)
+        })
+      }
+    } catch (error) {
+      blockers.push({
+        file: relativeDir,
+        id: null,
+        owner: null,
+        message: `Could not inspect tickets in ${relativeDir}: ${error.message}`
+      })
+    }
+  }
+  return blockers
+}
+
+/**
  * Reports the deterministic reasons the current human gate cannot be approved.
  * At the plan gate an operator-owned ticket would be dispatched to the
  * executor and stop at its first session, so the gate stays closed until the
  * ticket is rewritten or deferred.
  */
-async function gateApprovalBlockers(config, state, gate) {
+async function gateApprovalBlockers(config, state, gate, executorBlockers) {
   if (gate !== 'plan' && gate !== 'promotion') return []
-  const blockers = []
-  if (gate === 'plan') {
-    const feature = String(state.feature ?? '').trim()
-    if (!feature) return ['The plan gate has no feature recorded in state.json.']
-    const dir = path.join(config.repoPath, config.ticketDirs.readyForDev, feature)
-    try {
-      for (const ticket of await listTickets(dir)) {
-        if (!ticket.nonExecutorOwner) continue
-        const file = toRepoRelative(config.repoPath, ticket.file) ?? ticket.file
-        blockers.push(`${file} is assigned to ${ticket.nonExecutorOwner}, not to the executor.`)
-      }
-    } catch (error) {
-      blockers.push(`Could not inspect ready-for-dev tickets in ${dir}: ${error.message}`)
-    }
-    return blockers
+  if (gate === 'plan' && !String(state.feature ?? '').trim()) {
+    return ['The plan gate has no feature recorded in state.json.']
   }
-  const dir = path.join(config.repoPath, config.ticketDirs.readyForRefactor)
-  try {
-    for (const ticket of await listTickets(dir)) {
-      if (!ticket.nonExecutorOwner) continue
-      const file = toRepoRelative(config.repoPath, ticket.file) ?? ticket.file
-      blockers.push(`${file} is assigned to ${ticket.nonExecutorOwner}, not to the executor.`)
-    }
-  } catch (error) {
-    blockers.push(`Could not inspect ready-for-refactor tickets in ${dir}: ${error.message}`)
-  }
-  return blockers
+  return executorBlockers.map(blocker => blocker.message)
 }
 
 function printHelp() {
@@ -831,8 +850,9 @@ required.
 autopai artifacts check validates every local brief, backlog, finding, ticket,
 and UX proposal against its structural contract. It never writes.
 
-autopai tickets inspect reads the ready-for-refactor, done, identified and
-blocker state and prints a JSON report for a founder-approved reconciliation.
+autopai tickets inspect reads the ready-for-dev, ready-for-refactor, done,
+identified and blocker state and prints a JSON report; ready-for-dev entries
+carry the same non-executor ownership result the development loop enforces.
 autopai tickets reconcile validates a JSON plan and, with --apply --confirm,
 moves delivered duplicates to done, archives superseded pending tickets and
 stale findings, repairs depends_on, and archives resolved blockers. It locks the

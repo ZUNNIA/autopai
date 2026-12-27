@@ -98,7 +98,7 @@ A failed ticket is not a human gate. Local gates are retried once. If the ticket
 - `autopai resume --fix` gives the executor one repair attempt with the gate logs only for repairable gate failures. Branch checkout and blocked dependency failures are retried but not repaired by `--fix`.
 - `/autopai-status` shows the failed tickets and branches.
 - Active blockers stop `resume` and every executor phase until they are resolved and archived with `autopai blockers resolve --file <name> --confirm`. A new blocker written by a later attempt stops the run again.
-- Ready queues may contain only executor-owned tickets. At the plan gate, a ticket assigned to the operator, founder, or secretariat keeps `canApprove` false; remove it from the active queue with `autopai tickets defer --ticket <id> --confirm` or rewrite it as executor work.
+- Ready queues may contain only executor-owned tickets. `status` reports non-executor tickets in `executorBlockers` at any phase, and at the plan gate they also keep `canApprove` false; remove the ticket from the active queue with `autopai tickets defer --ticket <id> --confirm` or rewrite it as executor work. The AutopAI operator agent only edits `autopai.json`, `.gitignore`, and ADRs, so seam records under `build/`, governance notes outside ADRs, branches, commits, pushes, and draft pull requests are founder or build-session work, not operator-agent deliverables.
 - If CI fails and no failure log is available, the orchestrator checks the check annotations first. A billing, spending-limit, runner, permission, or not-started annotation stops the run with an exact infrastructure blocker; it is never treated as a source bug. Otherwise, it re-runs the failed job up to twice, then runs one automatic diagnosis attempt with the failed check names and links. If diagnosis still does not resolve the failure, the run stops with a CI blocker that names the checks and links the job.
 - Every non-ignored check must pass. An empty `requiredChecks` does not disable CI; only an exact `ignoredChecks` entry excludes a check. Adding a real check to `ignoredChecks` removes a merge protection and must be explicit and temporary.
 
@@ -132,7 +132,7 @@ The automatic gates are never bypassed, and a red branch is never pushed. A bran
 | Release | `/autopai-release <version>` | "release 1.3.0" |
 | Create an ADR | `/autopai-adr` | "record this architecture decision" |
 | Validate local artifacts | `autopai artifacts check` | "check the briefs and tickets" |
-| Inspect the refactor queue | `autopai tickets inspect --repo .` | "show duplicate refactor tickets and blockers" |
+| Inspect ticket queues | `autopai tickets inspect --repo .` | "show duplicate tickets, non-executor owners and blockers" |
 | Reconcile the refactor queue | Operator runs `autopai tickets reconcile --plan <file> --apply --confirm` | "apply the approved ticket reconciliation plan" |
 | Defer an unexecutable ticket | Operator runs `autopai tickets defer --ticket <id> --confirm` | "move this ticket out of the active dev queue" |
 | Archive a resolved blocker | Operator runs `autopai blockers resolve --file <name> --confirm` | "archive the blocker after resolving it" |

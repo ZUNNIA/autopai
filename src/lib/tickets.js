@@ -92,6 +92,10 @@ function nonExecutorKeyword(value) {
   return match[1] === 'bootstrap/secretariat' ? 'secretariat' : match[1]
 }
 
+export function nonExecutorTicketMessage(file, owner) {
+  return `${file} is assigned to ${owner}, not to the executor.`
+}
+
 /**
  * Refuses a phase queue that contains tickets owned by another role. Failing
  * before any branch or session leaves the run untouched and gives the founder
@@ -100,9 +104,7 @@ function nonExecutorKeyword(value) {
 export function assertExecutorTickets(tickets) {
   const blocked = (tickets ?? []).filter(ticket => ticket.nonExecutorOwner)
   if (blocked.length === 0) return
-  const lines = blocked.map(ticket =>
-    `${ticket.file} is assigned to ${ticket.nonExecutorOwner}, not to the executor.`
-  )
+  const lines = blocked.map(ticket => nonExecutorTicketMessage(ticket.file, ticket.nonExecutorOwner))
   throw new Error([
     'Ready queue contains work the executor cannot perform:',
     ...lines,

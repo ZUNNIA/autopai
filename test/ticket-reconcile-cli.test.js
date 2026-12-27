@@ -12,6 +12,9 @@ test('tickets inspect prints the queue report as JSON', async t => {
   const output = execFileSync(process.execPath, [cli, 'tickets', 'inspect', '--repo', repo, '--json'], { encoding: 'utf8' })
   const report = JSON.parse(output)
   assert.deepEqual(report.readyForRefactor.map(ticket => ticket.id), ['again-id', 'move-id'])
+  assert.equal(report.readyForDev.length, 1)
+  assert.equal(report.readyForDev[0].id, 'operator-record')
+  assert.equal(report.readyForDev[0].nonExecutorOwner, 'operator')
   assert.equal(report.done.some(ticket => ticket.id === 'a-done'), true)
   assert.equal(report.activeRun, false)
 })
@@ -48,6 +51,20 @@ async function fixture(t) {
   await write(repo, 'tickets/done/tech-debt/a.md', ticket({ id: 'a-done', title: 'A' }))
   await write(repo, 'tickets/ready-for-refactor/move.md', ticket({ id: 'move-id', title: 'Move' }))
   await write(repo, 'tickets/ready-for-refactor/again.md', ticket({ id: 'again-id', title: 'Again', dependsOn: ['move-id'] }))
+  await write(repo, 'tickets/ready-for-dev/demo/01-operator.md', [
+    '---',
+    'id: operator-record',
+    'feature: demo',
+    'type: chore',
+    'priority: urgent',
+    'billing: none',
+    'depends_on: []',
+    '---',
+    '',
+    '# Operator record',
+    '',
+    'The operator actor is the single writer and owner of the local seam record.'
+  ].join('\n'))
   return repo
 }
 
