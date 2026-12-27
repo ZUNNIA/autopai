@@ -18,6 +18,7 @@ import { selectPromotionGroups, stateFindingGroups } from '../lib/promotion.js'
 import { currentGate } from '../lib/pauses.js'
 import { validateBillingFiles } from '../lib/billing.js'
 import { validateArtifactFiles } from '../lib/artifact-contracts.js'
+import { verifyQueue } from '../lib/ticket-reconcile.js'
 import { prepareRelease, releaseBranchName } from '../lib/release.js'
 import { mergePrepareSession, prepareSessionRecord, prepareSessionsToDelete, recoverPrepareReview } from '../lib/prepare-review.js'
 import { sessionRetryDelayMs, shouldRetrySession } from '../lib/session-retry.js'
@@ -672,10 +673,31 @@ export async function runRefactor({ config, stateStore, options, log }) {
     return { feature: state.feature, tickets: [], failures: [], filters, message }
   }
 
-  const tickets = selectTickets({ allTickets: queue, tickets: candidates, completed: done })
-  await validateArtifactFiles(tickets.map(ticket => ticket.file), 'ready-for-refactor')
+  let tickets
+  let state = loaded
+  try {
+    tickets = selectTickets({ allTickets: queue, tickets: candidates, completed: done })
+    await validateArtifactFiles(tickets.map(ticket => ticket.file), 'ready-for-refactor')
+  } catch (error) {
+    state = state ?? await stateStore.create('refactor', { feature: requested, filters })
+    state.mode = 'refactor'
+    state.feature = requested ?? state.feature ?? null
+    state.phase = 'refactor'
+    state.filters = filters
+    state.failures = [{
+      ticket: null,
+      slug: null,
+      branch: null,
+      stage: 'queue',
+      repairable: false,
+      error: error.message
+    }]
+    state.blockers = []
+    await stateStore.save(state)
+    throw error
+  }
   assertExecutorTickets(tickets)
-  const state = loaded ?? await stateStore.create('refactor', { feature: requested, filters })
+  state = state ?? await stateStore.create('refactor', { feature: requested, filters })
   const artifacts = new Artifacts(config, state.runId)
   await artifacts.init()
   state.mode = 'refactor'
@@ -947,6 +969,7 @@ export async function runPromote({ config, stateStore, options, log }) {
   const sessions = []
   const billingReports = []
   const before = new Set(await listMarkdown(outputDir))
+  const doneRoot = path.join(config.repoPath, config.ticketDirs.done)
   for (const group of pending) {
     const execution = await runSession({
       config,
@@ -964,10 +987,16 @@ export async function runPromote({ config, stateStore, options, log }) {
     billingReports.push(...await validateBillingFiles(written))
     state.completedPhases = [...new Set([...state.completedPhases, `promote:${group.name}`])]
     await stateStore.save(state)
+    await ensurePromotableQueue({ config, artifacts, feature, chunk: group.name, outputDir, doneRoot, log })
     sessions.push({ chunk: group.name, findings: group.findings.length })
     await log?.(`Promoted ${group.findings.length} findings from ${group.name}.`)
   }
 
+  const finalReady = await listTickets(outputDir)
+  const finalVerification = verifyQueue({ ready: finalReady, done: await listTickets(doneRoot) })
+  if (!finalVerification.ok) {
+    throw new Error(`The ready-for-refactor queue is invalid:\n${finalVerification.errors.join('\n')}`)
+  }
   const tickets = await listMarkdown(outputDir)
   state.phase = 'promoted'
   state.completedPhases = [...new Set([...state.completedPhases, 'promote'])]
@@ -975,6 +1004,61 @@ export async function runPromote({ config, stateStore, options, log }) {
   if (pending.length === 0) await log?.('Every promotion chunk was already completed.')
   await log?.(`Ready-for-refactor tickets at ${outputDir}.`)
   return { feature, outputDir, chunks: sessions, tickets: tickets.length, filters, billingReports }
+}
+
+/**
+ * Verifies the promoted queue keeps unique ids and slugs and that every
+ * dependency resolves against ready or done. A broken queue gets one bounded
+ * planner repair session; a second failure aborts promotion before the chunk
+ * is recorded as complete, so resume can retry after the queue is fixed.
+ */
+async function ensurePromotableQueue({ config, artifacts, feature, chunk, outputDir, doneRoot, log }) {
+  const ready = await listTickets(outputDir)
+  const done = await listTickets(doneRoot)
+  const verification = verifyQueue({ ready, done })
+  if (verification.ok) return
+  const known = new Set([...ready, ...done].flatMap(ticket => [ticket.id, ticket.slug]))
+  const unresolved = []
+  for (const ticket of ready) {
+    for (const dependency of ticket.dependsOn) {
+      if (known.has(dependency)) continue
+      unresolved.push({
+        file: toRepoRelative(config.repoPath, ticket.file) ?? ticket.file,
+        id: ticket.id,
+        dependency
+      })
+    }
+  }
+  await log?.(`Promotion chunk ${chunk}: ${verification.errors.length} queue issue(s); attempting one repair.`)
+  const repair = await runSession({
+    config,
+    prompt: 'ready-for-refactor-repair',
+    agent: config.agents.planner,
+    payload: {
+      feature,
+      chunk,
+      outputDir,
+      errors: verification.errors,
+      unresolved,
+      tickets: [...ready, ...done].map(ticket => ({
+        file: toRepoRelative(config.repoPath, ticket.file) ?? ticket.file,
+        id: ticket.id,
+        dependsOn: ticket.dependsOn
+      }))
+    },
+    title: `AutopAI promote ${feature} ${chunk} repair`,
+    logFile: artifacts.path(`planner-ready-for-refactor-${slugify(chunk)}-repair.log`),
+    role: 'planner'
+  })
+  if (repair.code !== 0) {
+    throw new Error(`The planner could not repair ready-for-refactor tickets for ${chunk} with exit code ${repair.code}.`)
+  }
+  await validateArtifactFiles(await listMarkdown(outputDir), 'ready-for-refactor')
+  const repaired = verifyQueue({ ready: await listTickets(outputDir), done })
+  if (!repaired.ok) {
+    throw new Error(`Promotion chunk ${chunk} left an invalid ready-for-refactor queue after repair:\n${repaired.errors.join('\n')}`)
+  }
+  await log?.(`Promotion chunk ${chunk}: repaired ${verification.errors.length} queue issue(s).`)
 }
 
 export async function runRelease({ config, stateStore, options, log }) {

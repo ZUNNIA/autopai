@@ -42,6 +42,8 @@ depends_on: [id-or-empty-list]
 Copy the checked classification and priority from the Identified document. If
 the finding has no checked classification, use `unspecified`; never invent one.
 
+`depends_on` is a list of exact ticket `id` values. Reference only tickets that already exist in the `ready-for-refactor` queue, tickets already in `done`, or tickets written in the same chunk. Write a same-chunk dependency target before any ticket that references it, and copy its `id` verbatim. Never abbreviate, paraphrase, or invent an id, and never reference an identified finding or a ticket from another chunk that does not exist yet. The Core rejects a promoted queue whose dependencies do not resolve.
+
 Never put ticket identifiers or ADR numbers in code snippets, branch names, commit examples, or pull request examples.
 
 ## Document Structure
