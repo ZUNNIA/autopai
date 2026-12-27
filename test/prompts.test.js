@@ -48,6 +48,8 @@ test('ready-for-dev prompts keep non-executor work out of the executor queue', a
   const revision = await fs.readFile('src/prompts/ready-for-dev-revision.md', 'utf8')
   assert.match(generation, /Every ready-for-dev ticket must be executable by the executor/)
   assert.match(generation, /Never create a ticket owned by the operator, founder, or secretariat/)
+  assert.match(generation, /Do not make the operator actor the single writer/)
   assert.match(revision, /Every ready-for-dev ticket must be executable by the executor/)
+  assert.match(revision, /never make the operator actor the single writer/)
   assert.match(revision, /If an existing ticket is owned by another role, do not claim the gap resolved/)
 })
