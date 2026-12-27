@@ -70,7 +70,7 @@ test('rejects path traversal, unknown fields and an unconfirmed apply', async t 
   await fs.writeFile(planFile, JSON.stringify(plan()), 'utf8')
   await assert.rejects(
     reconcileTickets(config(repo), { ...plan(), extra: true }, { planFile }),
-    /Unknown reconciliation plan field/
+    /Unknown reconciliation plan field: extra\. Allowed fields: schemaVersion, moves, dependencyUpdates, findings, blockers, edits\./
   )
   const traversal = plan()
   traversal.moves[0].file = '../outside.md'
@@ -82,6 +82,24 @@ test('rejects path traversal, unknown fields and an unconfirmed apply', async t 
     reconcileTickets(config(repo), plan(), { apply: true, planFile }),
     /requires explicit confirmation/
   )
+})
+
+test('inspect keeps tickets from different scopes out of the same title group', async t => {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-duplicate-titles-'))
+  t.after(() => fs.rm(repo, { recursive: true, force: true }))
+  const body = ticket({ id: 'placeholder', title: 'Placeholder' }).replace('\n# Placeholder\n', '\n')
+  await write(
+    repo,
+    'tickets/ready-for-refactor/pr-3-06-committed-record-substring-only-coverage.md',
+    body.replace('id: placeholder', 'id: pr-3-06-committed-record-substring-only-coverage')
+  )
+  await write(
+    repo,
+    'tickets/ready-for-refactor/pr-4-06-committed-record-substring-only-coverage.md',
+    body.replace('id: placeholder', 'id: pr-4-06-committed-record-substring-only-coverage')
+  )
+  const report = await inspectTickets(config(repo))
+  assert.deepEqual(report.duplicateTitleGroups, [])
 })
 
 test('verifyQueue reports duplicates and unknown dependencies', () => {

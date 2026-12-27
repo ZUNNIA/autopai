@@ -175,6 +175,7 @@ Copy every file below from the repository. Do not rewrite the contents.
 - `src/prompts/qa-fix.md`
 - `src/prompts/ready-for-dev-revision.md`
 - `src/prompts/ready-for-dev.md`
+- `src/prompts/ready-for-refactor-repair.md`
 - `src/prompts/ready-for-refactor.md`
 - `src/prompts/resolve-conflicts.md`
 
@@ -225,6 +226,7 @@ Copy every file below from the repository. Do not rewrite the contents.
 - `test/portable-paths.test.js`
 - `test/pr.test.js`
 - `test/prepare-review.test.js`
+- `test/promotion-queue.test.js`
 - `test/promotion.test.js`
 - `test/prompts.test.js`
 - `test/qa-fix.test.js`

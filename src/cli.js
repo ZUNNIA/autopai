@@ -857,7 +857,14 @@ autopai tickets reconcile validates a JSON plan and, with --apply --confirm,
 moves delivered duplicates to done, archives superseded pending tickets and
 stale findings, repairs depends_on, and archives resolved blockers. It locks the
 run, backs up every touched file, writes a journal, and verifies the final queue.
-A dry run is the default and writes nothing.
+A dry run is the default and writes nothing. The plan is a JSON object with
+schemaVersion: 1 and optional arrays moves (ready-for-refactor files with action
+done or archive plus optional id, feature, duplicateOf, reason),
+dependencyUpdates (file with remove and add id arrays), edits (file, find,
+replace, optional expectedCount), and findings or blockers (file, action
+archive, optional reason). The inspection report is not a plan; unknown fields,
+unknown actions, out-of-tree paths, and plans that leave duplicate or unresolved
+dependencies are rejected.
 autopai tickets defer moves one ready-for-dev ticket out of the executor queue
 into the local superseded area after --confirm, so an operator-owned or
 unexecutable ticket no longer blocks or misleads the plan gate.

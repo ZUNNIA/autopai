@@ -8,7 +8,8 @@ import { StateStore } from './state.js'
 import { parseTicket } from './tickets.js'
 import { atomicWriteJson, ensureDir, exists, walkFiles } from './util.js'
 
-const PLAN_KEYS = new Set(['schemaVersion', 'moves', 'dependencyUpdates', 'findings', 'blockers', 'edits'])
+const PLAN_KEYS = ['schemaVersion', 'moves', 'dependencyUpdates', 'findings', 'blockers', 'edits']
+const PLAN_KEY_SET = new Set(PLAN_KEYS)
 const MOVE_ACTIONS = new Set(['done', 'archive'])
 const ARCHIVE_ACTIONS = new Set(['archive'])
 
@@ -326,7 +327,9 @@ function normalizePlan(config, raw, planFile = null) {
     throw new Error('The reconciliation plan must be a JSON object.')
   }
   for (const key of Object.keys(raw)) {
-    if (!PLAN_KEYS.has(key)) throw new Error(`Unknown reconciliation plan field: ${key}.`)
+    if (!PLAN_KEY_SET.has(key)) {
+      throw new Error(`Unknown reconciliation plan field: ${key}. Allowed fields: ${PLAN_KEYS.join(', ')}.`)
+    }
   }
   if (Number(raw.schemaVersion) !== 1) throw new Error('The reconciliation plan schemaVersion must be 1.')
   const readyRoot = path.resolve(config.repoPath, config.ticketDirs.readyForRefactor)
@@ -603,7 +606,6 @@ function normalizeTitle(value) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .replace(/\b(ui|ui2|ui3|training|scripts)\b/g, ' ')
-    .replace(/\b\d+\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
   return text || null

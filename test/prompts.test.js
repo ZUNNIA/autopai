@@ -28,6 +28,24 @@ test('renders the repair prompt with the invalid files payload', async () => {
   assert.ok(!prompt.includes('{{PAYLOAD}}'))
 })
 
+test('ready-for-refactor prompts require exact dependency ids and a bounded repair', async () => {
+  const generation = await fs.readFile('src/prompts/ready-for-refactor.md', 'utf8')
+  const repair = await loadPrompt('ready-for-refactor-repair', {
+    feature: 'demo',
+    chunk: 'pr-9',
+    outputDir: 'tickets/ready-for-refactor',
+    errors: ['Ticket a depends on unknown ticket b.'],
+    unresolved: [{ file: 'tickets/ready-for-refactor/a.md', id: 'a', dependency: 'b' }],
+    tickets: []
+  })
+  assert.match(generation, /`depends_on` is a list of exact ticket `id` values/)
+  assert.match(generation, /copy its `id` verbatim/)
+  assert.match(generation, /The Core rejects a promoted queue whose dependencies do not resolve/)
+  assert.match(repair, /Ready for Refactor Ticket Repair/)
+  assert.match(repair, /"unresolved"/)
+  assert.ok(!repair.includes('{{PAYLOAD}}'))
+})
+
 test('open questions stay in the chat, not in artifacts', async () => {
   const brief = await fs.readFile('src/prompts/feature-brief.md', 'utf8')
   const backlog = await fs.readFile('src/prompts/backlog.md', 'utf8')
