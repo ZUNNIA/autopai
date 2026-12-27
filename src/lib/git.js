@@ -88,14 +88,22 @@ export async function countCommitsOver(repo, base, branch) {
 }
 
 export async function logCommits(repo, range) {
-  const result = await git(repo, ['log', '--format=%H%x1f%s%x1f%b%x1e', range])
+  const result = await git(repo, ['log', '--format=%H%x1f%P%x1f%s%x1f%b%x1e', range])
   return result.stdout
     .split('\x1e')
     .map(item => item.trim())
     .filter(Boolean)
     .map(item => {
-      const [sha, subject, body = ''] = item.split('\x1f')
-      return { sha, subject, body, message: `${subject}\n${body}`.trim() }
+      const [sha, parentLine = '', subject, body = ''] = item.split('\x1f')
+      const parents = parentLine.split(/\s+/).filter(Boolean)
+      return {
+        sha,
+        parents,
+        isMerge: parents.length > 1,
+        subject,
+        body,
+        message: `${subject}\n${body}`.trim()
+      }
     })
 }
 

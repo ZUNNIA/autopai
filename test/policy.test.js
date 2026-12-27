@@ -43,6 +43,14 @@ test('requires a two-to-four sentence prose commit body', () => {
   assert.ok(validateCommitMessage('feat: add panel\n\n- First change\n- Second change').some(item => item.code === 'commit-body-list'))
 })
 
+test('exempts merge commits from the sentence limit but keeps other message rules', () => {
+  const mergeBody = 'One sentence. Two sentences. Three sentences. Four sentences. Five sentences. Six sentences.'
+  assert.equal(validateCommitMessage(`refactor: merge the preset work\n\n${mergeBody}`, { merge: true }).length, 0)
+  assert.ok(validateCommitMessage(`refactor: merge the preset work\n\n${mergeBody}`).some(item => item.code === 'commit-body-sentences'))
+  assert.ok(validateCommitMessage(`refactor: merge the preset work\n\n- First change\n- Second change`, { merge: true }).some(item => item.code === 'commit-body-list'))
+  assert.ok(validateCommitMessage(`refactor: see tickets/001-thing\n\n${mergeBody}`, { merge: true }).some(item => item.code === 'commit-ticket-ref'))
+})
+
 test('rejects scoped PR titles', () => {
   const violations = validatePrTitle('docs(audit): record findings')
   assert.ok(violations.some(item => item.code === 'pr-title-scope'))

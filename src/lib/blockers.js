@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { fromRepoRelative } from './portable-paths.js'
+import { fromRepoRelative, toRepoRelative } from './portable-paths.js'
 import { ensureDir, walkFiles } from './util.js'
 
 /**
@@ -84,5 +84,55 @@ export function blockerMessage(blockers) {
     const invalid = blocker.errors?.length > 0 ? ` [invalid: ${blocker.errors.join(' ')}]` : ''
     return `${blocker.file}${reason ? `: ${reason}` : ''}${action ? ` (${action})` : ''}${invalid}`
   })
-  return `The executor is blocked:\n${lines.join('\n')}\nResolve the blocker and run autopai resume.`
+  return `The executor is blocked:\n${lines.join('\n')}\nResolve the blocker, archive it with autopai blockers resolve --file <name> --confirm, and run autopai resume.`
+}
+
+/**
+ * Stops a phase or resume while any human-decision blocker remains active.
+ * Blockers are only archived by the explicit resolution command so a stale
+ * file from an earlier attempt can never contaminate a later session result.
+ */
+export async function assertNoActiveBlockers(config) {
+  const blockers = await listBlockers(config)
+  if (blockers.length > 0) throw new Error(blockerMessage(blockers))
+  return blockers
+}
+
+/**
+ * Archives selected active blockers into the state directory and reports the
+ * remaining active files. Selection accepts a basename or a repo-relative path.
+ */
+export async function resolveBlockers({ config, files = [], all = false }) {
+  const active = await listBlockers(config)
+  const selectors = (Array.isArray(files) ? files : [files])
+    .map(value => String(value ?? '').replaceAll('\\', '/').trim())
+    .filter(Boolean)
+  if (!all && selectors.length === 0) throw new Error('Specify --file <name> or --all.')
+  const describe = blocker => toRepoRelative(config.repoPath, blocker.file) ?? blocker.file
+  const matches = blocker => selectors.includes(path.basename(blocker.file)) || selectors.includes(describe(blocker))
+  const selected = all ? active : active.filter(matches)
+  if (!all) {
+    const missing = selectors.filter(selector => !selected.some(blocker =>
+      path.basename(blocker.file) === selector || describe(blocker) === selector
+    ))
+    if (missing.length > 0) throw new Error(`No active blocker matches: ${missing.join(', ')}.`)
+  }
+  const targetDir = path.join(config.stateDir, 'resolved-blockers')
+  await ensureDir(targetDir)
+  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 17)
+  const resolved = []
+  for (const [index, blocker] of selected.entries()) {
+    const target = path.join(targetDir, `${stamp}-${index}-${path.basename(blocker.file)}`)
+    await fs.rename(blocker.file, target)
+    resolved.push({
+      from: describe(blocker),
+      to: toRepoRelative(config.repoPath, target) ?? target,
+      reason: blocker.reason ?? null
+    })
+  }
+  const selectedFiles = new Set(selected.map(blocker => blocker.file))
+  return {
+    resolved,
+    remaining: active.filter(blocker => !selectedFiles.has(blocker.file)).map(describe)
+  }
 }

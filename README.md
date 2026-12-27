@@ -80,7 +80,7 @@ The same workflow is available through slash commands or natural language. The o
 
 A pause is not an approval. `autopai resume` at a gate stops and prints the exact approval command. `autopai resume --approve <gate>` passes that gate and continues to the next one; `--auto` skips every human pause. The automatic gates (local commands, CI, and policy) always run.
 
-Before approving, the operator runs `autopai status` and requires `canApprove: true` with the exact `gate` the user approved. A completed phase can still report a gate label, but it is not a pending approval when `canApprove` is false. A failed ticket or a blocker is not a gate; a plain resume retries after the blocker is resolved. A failed manual QA item is not an approval either: the operator runs `autopai qa-fix --message "<failure>"`, which creates fix tickets for the current feature and starts dev. A transient provider-capacity failure is retried once; a real planner failure includes the provider error and the planner log path. `/autopai-adr` records a decision only: it checks the status after writing and never approves a gate or starts a phase.
+Before approving, the operator runs `autopai status` and requires `canApprove: true` with the exact `gate` the user approved. A completed phase can still report a gate label, but it is not a pending approval when `canApprove` is false. `canApprove` also stays false while any blocker file remains under `needs-human` or while the plan queue contains a ticket assigned to a non-executor role. A failed ticket or a blocker is not a gate; resolve the decision, archive the blocker with `autopai blockers resolve --file <name> --confirm`, and then resume. A failed manual QA item is not an approval either: the operator runs `autopai qa-fix --message "<failure>"`, which creates fix tickets for the current feature and starts dev. A transient provider-capacity failure is retried once; a real planner failure includes the provider error and the planner log path. `/autopai-adr` records a decision only: it checks the status after writing and never approves a gate or starts a phase.
 
 Generated tickets and findings declare whether a change increases billing. When it does, the artifact includes an approximate estimate for product runtime and CI/testing costs, and the operator reports it in the chat. The project currency is `billingCurrency` in `autopai.json` and defaults to USD. No report is required when billing does not increase.
 
@@ -97,7 +97,8 @@ A failed ticket is not a human gate. Local gates are retried once. If the ticket
 - `autopai resume` reuses the failed ticket branch and retries the gates. A branch with commits is reused, and a clean branch with the same semantic name is reused for a fresh executor run, so retries do not add numeric suffixes.
 - `autopai resume --fix` gives the executor one repair attempt with the gate logs only for repairable gate failures. Branch checkout and blocked dependency failures are retried but not repaired by `--fix`.
 - `/autopai-status` shows the failed tickets and branches.
-- An explicit dev or refactor resume archives the blockers recorded by the previous attempt under the run artifacts. A new blocker still stops the run.
+- Active blockers stop `resume` and every executor phase until they are resolved and archived with `autopai blockers resolve --file <name> --confirm`. A new blocker written by a later attempt stops the run again.
+- Ready queues may contain only executor-owned tickets. At the plan gate, a ticket assigned to the operator, founder, or secretariat keeps `canApprove` false; remove it from the active queue with `autopai tickets defer --ticket <id> --confirm` or rewrite it as executor work.
 - If CI fails and no failure log is available, the orchestrator checks the check annotations first. A billing, spending-limit, runner, permission, or not-started annotation stops the run with an exact infrastructure blocker; it is never treated as a source bug. Otherwise, it re-runs the failed job up to twice, then runs one automatic diagnosis attempt with the failed check names and links. If diagnosis still does not resolve the failure, the run stops with a CI blocker that names the checks and links the job.
 - Every non-ignored check must pass. An empty `requiredChecks` does not disable CI; only an exact `ignoredChecks` entry excludes a check. Adding a real check to `ignoredChecks` removes a merge protection and must be explicit and temporary.
 
@@ -133,6 +134,8 @@ The automatic gates are never bypassed, and a red branch is never pushed. A bran
 | Validate local artifacts | `autopai artifacts check` | "check the briefs and tickets" |
 | Inspect the refactor queue | `autopai tickets inspect --repo .` | "show duplicate refactor tickets and blockers" |
 | Reconcile the refactor queue | Operator runs `autopai tickets reconcile --plan <file> --apply --confirm` | "apply the approved ticket reconciliation plan" |
+| Defer an unexecutable ticket | Operator runs `autopai tickets defer --ticket <id> --confirm` | "move this ticket out of the active dev queue" |
+| Archive a resolved blocker | Operator runs `autopai blockers resolve --file <name> --confirm` | "archive the blocker after resolving it" |
 | Abort the run | `/autopai-abort` | "stop the current run" |
 | Check progress | `/autopai-status` | "how is the run going?" |
 

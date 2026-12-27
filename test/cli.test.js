@@ -141,3 +141,106 @@ test('rejects approval when the gate is not paused', async () => {
   assert.equal(result.status, 1)
   assert.match(result.stderr, /not paused at the refactor gate/)
 })
+
+test('status reports active blockers and non-executor tickets at the plan gate', async () => {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-status-plan-'))
+  const stateDir = path.join(repo, 'tickets', '.autopai')
+  const featureDir = path.join(repo, 'tickets', 'ready-for-dev', 'demo')
+  await fs.mkdir(stateDir, { recursive: true })
+  await fs.mkdir(featureDir, { recursive: true })
+  await fs.writeFile(path.join(repo, 'autopai.json'), JSON.stringify({ runner: 'opencode' }), 'utf8')
+  await fs.writeFile(path.join(stateDir, 'state.json'), JSON.stringify({
+    mode: 'approve',
+    phase: 'approved',
+    feature: 'demo',
+    completedPhases: ['prepare', 'backlog', 'approve'],
+    failures: [],
+    blockers: []
+  }), 'utf8')
+  await fs.writeFile(path.join(featureDir, '01-operator-record.md'), [
+    '---',
+    'id: operator-record',
+    'feature: demo',
+    'type: chore',
+    'priority: urgent',
+    'billing: none',
+    'depends_on: []',
+    '---',
+    '',
+    'The operator actor is the single writer and owner of the local seam record.',
+    'The executor only reads and verifies those records.'
+  ].join('\n'), 'utf8')
+  await fs.mkdir(path.join(stateDir, 'needs-human'), { recursive: true })
+  await fs.writeFile(path.join(stateDir, 'needs-human', 'blocked.json'), JSON.stringify({
+    reason: 'Needs a decision.',
+    files: ['a'],
+    decision: 'Pick one.',
+    suggestedAction: 'Decide.'
+  }), 'utf8')
+
+  const output = execFileSync(process.execPath, [cli, 'status', '--repo', repo], { encoding: 'utf8' })
+  const status = JSON.parse(output)
+  assert.equal(status.gate, 'plan')
+  assert.equal(status.paused, true)
+  assert.equal(status.canApprove, false)
+  assert.deepEqual(status.blockers, ['tickets/.autopai/needs-human/blocked.json'])
+  assert.equal(status.approvalBlockers.length, 1)
+  assert.match(status.approvalBlockers[0], /01-operator-record\.md is assigned to operator/)
+})
+
+test('refuses resume while a blocker is active and archives it with blockers resolve', async () => {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-blockers-cli-'))
+  const stateDir = path.join(repo, 'tickets', '.autopai')
+  await fs.mkdir(path.join(stateDir, 'needs-human'), { recursive: true })
+  await fs.writeFile(path.join(repo, 'autopai.json'), JSON.stringify({ runner: 'opencode' }), 'utf8')
+  await fs.writeFile(path.join(stateDir, 'state.json'), JSON.stringify({
+    mode: 'dev',
+    phase: 'dev',
+    feature: 'demo',
+    completedPhases: ['prepare', 'backlog', 'approve'],
+    blockers: ['tickets/.autopai/needs-human/blocked.json']
+  }), 'utf8')
+  await fs.writeFile(path.join(stateDir, 'needs-human', 'blocked.json'), JSON.stringify({
+    reason: 'Needs a decision.',
+    files: ['a'],
+    decision: 'Pick one.',
+    suggestedAction: 'Decide.'
+  }), 'utf8')
+
+  const refused = spawnSync(process.execPath, [cli, 'resume', '--repo', repo], { encoding: 'utf8' })
+  assert.equal(refused.status, 1)
+  assert.match(refused.stderr, /Needs a decision/)
+
+  const resolved = execFileSync(process.execPath, [cli, 'blockers', 'resolve', '--repo', repo, '--all', '--confirm', '--json'], { encoding: 'utf8' })
+  const report = JSON.parse(resolved)
+  assert.equal(report.resolved.length, 1)
+  assert.deepEqual(report.remaining, [])
+  const state = JSON.parse(await fs.readFile(path.join(stateDir, 'state.json'), 'utf8'))
+  assert.deepEqual(state.blockers, [])
+})
+
+test('defers a ready-for-dev ticket through the CLI with confirmation', async () => {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-defer-cli-'))
+  const stateDir = path.join(repo, 'tickets', '.autopai')
+  const featureDir = path.join(repo, 'tickets', 'ready-for-dev', 'demo')
+  await fs.mkdir(stateDir, { recursive: true })
+  await fs.mkdir(featureDir, { recursive: true })
+  await fs.writeFile(path.join(repo, 'autopai.json'), JSON.stringify({ runner: 'opencode' }), 'utf8')
+  await fs.writeFile(path.join(stateDir, 'state.json'), JSON.stringify({
+    mode: 'approve',
+    phase: 'approved',
+    feature: 'demo',
+    blockers: []
+  }), 'utf8')
+  await fs.writeFile(path.join(featureDir, '01-operator-record.md'), '---\nid: operator-record\nfeature: demo\n---\n\n# Record\n', 'utf8')
+
+  const refused = spawnSync(process.execPath, [cli, 'tickets', 'defer', '--repo', repo, '--ticket', 'operator-record'], { encoding: 'utf8' })
+  assert.equal(refused.status, 1)
+  assert.match(refused.stderr, /requires --confirm/)
+
+  const deferred = execFileSync(process.execPath, [cli, 'tickets', 'defer', '--repo', repo, '--ticket', 'operator-record', '--confirm', '--json'], { encoding: 'utf8' })
+  const report = JSON.parse(deferred)
+  assert.equal(report.ticket, 'operator-record')
+  assert.equal(report.alreadyDeferred, false)
+  assert.equal(report.to, 'tickets/.autopai/superseded/ready-for-dev/demo/01-operator-record.md')
+})

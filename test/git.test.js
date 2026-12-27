@@ -47,7 +47,32 @@ test('reads only branch commits from a two-dot range when the base moved ahead',
   const symmetric = await logCommits(repo, 'main...refactor/topic')
   assert.equal(commits.length, 1)
   assert.equal(commits[0].subject, 'refactor: topic change')
+  assert.equal(commits[0].isMerge, false)
   assert.ok(symmetric.length > commits.length)
+})
+
+test('marks merge commits and exposes their parents', async () => {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-merge-commit-'))
+  git(repo, ['init', '-b', 'main', '--quiet'])
+  git(repo, ['config', 'user.email', 'test@example.com'])
+  git(repo, ['config', 'user.name', 'AutopAI Test'])
+  await fs.writeFile(path.join(repo, 'base.txt'), 'base\n', 'utf8')
+  git(repo, ['add', 'base.txt'])
+  git(repo, ['commit', '--quiet', '-m', 'chore: seed'])
+  git(repo, ['switch', '-c', 'topic'])
+  await fs.writeFile(path.join(repo, 'topic.txt'), 'topic\n', 'utf8')
+  git(repo, ['add', 'topic.txt'])
+  git(repo, ['commit', '--quiet', '-m', 'feat: add topic', '-m', 'Adds the topic file. Keeps the base unchanged.'])
+  git(repo, ['switch', 'main'])
+  await fs.writeFile(path.join(repo, 'other.txt'), 'other\n', 'utf8')
+  git(repo, ['add', 'other.txt'])
+  git(repo, ['commit', '--quiet', '-m', 'docs: add other', '-m', 'Documents the other file. Keeps the base unchanged.'])
+  git(repo, ['merge', '--no-ff', 'topic', '-m', 'feat: merge topic', '-m', 'One. Two. Three. Four. Five.'])
+
+  const commits = await logCommits(repo, 'HEAD~2..HEAD')
+  const merge = commits.find(commit => commit.subject === 'feat: merge topic')
+  assert.equal(merge.isMerge, true)
+  assert.equal(merge.parents.length, 2)
 })
 
 test('classifies common branch switch failures', () => {

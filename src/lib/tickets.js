@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import * as git from './git.js'
+import { toRepoRelative } from './portable-paths.js'
 import { ensureDir, shortenBranchSlug, slugify, walkFiles } from './util.js'
 import { hasFilters, matchesFilters, normalizeClassification, normalizePriority, parseClassification, parsePriority } from './filters.js'
 
@@ -37,7 +38,165 @@ export function parseTicket(text, file) {
     classification,
     title,
     feature: meta.feature ? String(meta.feature) : null,
-    dependsOn: normalizeList(meta.depends_on ?? meta.dependsOn)
+    dependsOn: normalizeList(meta.depends_on ?? meta.dependsOn),
+    nonExecutorOwner: detectNonExecutorOwner(text)
+  }
+}
+
+const NON_EXECUTOR_ROLE = /\b(bootstrap\/secretariat|secretariat|operator|founder)\b/
+
+/**
+ * Detects tickets whose explicit ownership statements assign them to an
+ * operator, founder, or secretariat role. The development loop only dispatches
+ * the executor, so such a ticket would stop at the first session instead of
+ * producing a change. The check relies on explicit ownership statements only.
+ */
+export function detectNonExecutorOwner(text) {
+  const source = String(text ?? '')
+  const frontMatter = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
+  const meta = frontMatter ? parseFrontMatter(frontMatter[1]) : {}
+  if (typeof meta.owner === 'string') {
+    const owner = nonExecutorKeyword(meta.owner)
+    if (owner) return owner
+    if (/\bexecutor\b/i.test(meta.owner)) return null
+  }
+  const body = frontMatter ? source.slice(frontMatter[0].length) : source
+  const ownerLine = body
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .find(line => /^(?:[-*]\s*)?(?:\*\*)?Owner(?:\*\*)?\s*:/i.test(line))
+  if (ownerLine) {
+    const value = ownerLine.replace(/^(?:[-*]\s*)?(?:\*\*)?Owner(?:\*\*)?\s*:\s*/i, '')
+    const owner = nonExecutorKeyword(value)
+    if (owner) return owner
+    if (/\bexecutor\b/i.test(value)) return null
+  }
+  if (/not executed by the (?:planner or (?:the )?)?executor/i.test(body)) {
+    return 'operator, founder, or secretariat'
+  }
+  const singleWriter = body.match(/\b(operator|founder|secretariat)(?: actor)?\s+(?:is|be)\s+the\s+(?:single\s+)?(?:writer|owner)\b/i)
+  if (singleWriter) return singleWriter[1]?.toLowerCase() ?? 'operator'
+  if (/\b(?:operator|founder|secretariat) actor owns?\b/i.test(body)) return 'operator, founder, or secretariat'
+  if (/\bexecutor\s+(?:only\s+)?(?:reads?\s+and\s+verifies?|does\s+not\s+(?:create|edit|copy|write))\b/i.test(body)) {
+    return 'operator, founder, or secretariat'
+  }
+  return null
+}
+
+function nonExecutorKeyword(value) {
+  const primary = String(value ?? '').split(/[.;]/)[0]?.toLowerCase() ?? ''
+  const match = primary.match(NON_EXECUTOR_ROLE)
+  if (!match) return null
+  const executorIndex = primary.search(/\bexecutor\b/)
+  if (executorIndex >= 0 && executorIndex < match.index) return null
+  return match[1] === 'bootstrap/secretariat' ? 'secretariat' : match[1]
+}
+
+/**
+ * Refuses a phase queue that contains tickets owned by another role. Failing
+ * before any branch or session leaves the run untouched and gives the founder
+ * the exact remediation command instead of a blocker written after dispatch.
+ */
+export function assertExecutorTickets(tickets) {
+  const blocked = (tickets ?? []).filter(ticket => ticket.nonExecutorOwner)
+  if (blocked.length === 0) return
+  const lines = blocked.map(ticket =>
+    `${ticket.file} is assigned to ${ticket.nonExecutorOwner}, not to the executor.`
+  )
+  throw new Error([
+    'Ready queue contains work the executor cannot perform:',
+    ...lines,
+    'Rewrite the ticket as executor-owned work or move it out of the active queue with autopai tickets defer --ticket <id> --confirm before running this phase.'
+  ].join('\n'))
+}
+
+/**
+ * Moves one ready-for-dev ticket out of the executor queue into the local
+ * superseded area. The operation is local and idempotent so a repeated call
+ * reports the already archived record instead of creating another copy.
+ */
+export async function deferReadyForDevTicket({ config, selector, feature = null }) {
+  const readyRoot = path.join(config.repoPath, config.ticketDirs.readyForDev)
+  const needle = String(selector ?? '').trim().toLowerCase()
+  if (!needle) throw new Error('Specify --ticket <id>.')
+  const requestedFeature = String(feature ?? '').trim()
+  const featureNames = requestedFeature
+    ? [requestedFeature]
+    : await listSubdirectories(readyRoot)
+  const matches = []
+  for (const name of featureNames) {
+    const dir = path.join(readyRoot, name)
+    for (const ticket of await listTickets(dir)) {
+      const base = path.basename(ticket.file, '.md').toLowerCase()
+      if (ticket.id.toLowerCase() === needle
+        || ticket.slug.toLowerCase() === needle
+        || ticket.branchSlug.toLowerCase() === needle
+        || base === needle
+        || base.startsWith(`${needle}-`)) {
+        matches.push({ feature: name, ticket })
+      }
+    }
+  }
+  if (matches.length > 1) {
+    throw new Error(`Ticket "${selector}" matches more than one feature: ${matches.map(item => item.feature).join(', ')}. Specify --feature <slug>.`)
+  }
+  if (matches.length === 1) {
+    const { feature: matchedFeature, ticket } = matches[0]
+    const targetDir = path.join(config.stateDir, 'superseded', 'ready-for-dev', matchedFeature)
+    const target = path.join(targetDir, path.basename(ticket.file))
+    await ensureDir(targetDir)
+    if (await pathExists(target)) {
+      throw new Error(`Cannot defer ${ticket.file}: the archive already contains ${toRepoRelative(config.repoPath, target)}.`)
+    }
+    await fs.rename(ticket.file, target)
+    return {
+      ticket: ticket.id,
+      feature: matchedFeature,
+      from: toRepoRelative(config.repoPath, ticket.file),
+      to: toRepoRelative(config.repoPath, target),
+      alreadyDeferred: false
+    }
+  }
+  if (requestedFeature) {
+    const archivedDir = path.join(config.stateDir, 'superseded', 'ready-for-dev', requestedFeature)
+    for (const file of await walkFiles(archivedDir, candidate => candidate.endsWith('.md'))) {
+      const ticket = parseTicket(await fs.readFile(file, 'utf8'), file)
+      const base = path.basename(file, '.md').toLowerCase()
+      if (ticket.id.toLowerCase() === needle
+        || ticket.slug.toLowerCase() === needle
+        || ticket.branchSlug.toLowerCase() === needle
+        || base === needle
+        || base.startsWith(`${needle}-`)) {
+        return {
+          ticket: ticket.id,
+          feature: requestedFeature,
+          from: null,
+          to: toRepoRelative(config.repoPath, file),
+          alreadyDeferred: true
+        }
+      }
+    }
+  }
+  throw new Error(`No ready-for-dev ticket matches "${selector}"${requestedFeature ? ` in feature ${requestedFeature}` : ''}.`)
+}
+
+async function listSubdirectories(dir) {
+  try {
+    const entries = await fs.readdir(dir, { withFileTypes: true })
+    return entries.filter(entry => entry.isDirectory()).map(entry => entry.name).sort()
+  } catch (error) {
+    if (error.code === 'ENOENT') return []
+    throw error
+  }
+}
+
+async function pathExists(target) {
+  try {
+    await fs.access(target)
+    return true
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    throw error
   }
 }
 
