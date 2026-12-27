@@ -15,14 +15,18 @@ const ARCHIVE_ACTIONS = new Set(['archive'])
 /**
  * Reads the local ticket state without writing. The report is the factual input
  * for a founder-approved reconciliation plan: it never guesses which ticket is
- * a duplicate, it only exposes the queue, the done ids, the blockers and the
- * dependencies that currently do not resolve.
+ * a duplicate, it only exposes the queues, the done ids, the blockers and the
+ * dependencies that currently do not resolve. Ready-for-dev ownership comes
+ * from the same detector the development loop uses so review and dispatch
+ * cannot disagree.
  */
 export async function inspectTickets(config) {
   const repo = path.resolve(config.repoPath)
+  const readyForDevRoot = path.resolve(repo, config.ticketDirs.readyForDev)
   const readyRoot = path.resolve(repo, config.ticketDirs.readyForRefactor)
   const doneRoot = path.resolve(repo, config.ticketDirs.done)
   const identifiedRoot = path.resolve(repo, config.ticketDirs.identified)
+  const readyForDev = await readTicketInventory(repo, readyForDevRoot)
   const ready = await readTicketInventory(repo, readyRoot)
   const done = await readTicketInventory(repo, doneRoot)
   const blockers = await listBlockers(config)
@@ -43,6 +47,7 @@ export async function inspectTickets(config) {
   }
   return {
     activeRun: await new StateStore(config).isActiveRun(),
+    readyForDev,
     readyForRefactor: ready,
     done,
     identified,
@@ -457,7 +462,8 @@ function serializableTicket(repo, ticket, file) {
     title: ticket.title,
     feature: ticket.feature,
     priority: ticket.priority,
-    dependsOn: ticket.dependsOn
+    dependsOn: ticket.dependsOn,
+    nonExecutorOwner: ticket.nonExecutorOwner
   }
 }
 

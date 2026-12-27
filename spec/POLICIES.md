@@ -35,7 +35,7 @@
 - Generated artifacts are written in English. No language detection.
 - Briefs, backlogs, findings, tickets, and UX proposals have structural contracts. The Core validates required sections, front matter, classifications, priorities, manual verification, and billing before the phase advances.
 - Blockers are JSON objects with `reason`, `files`, `decision`, and `suggestedAction`. Invalid blockers stop the run. Active blocker files keep `canApprove` false and stop `resume` and executor phases until archived with `autopai blockers resolve`.
-- Ready-for-dev and ready-for-refactor queues accept only executor-owned tickets. A ticket that declares the operator, founder, or secretariat as owner or single writer stops the phase before dispatch; defer it with `autopai tickets defer` or rewrite it as executor work.
+- Ready-for-dev and ready-for-refactor queues accept only executor-owned tickets. A ticket that declares the operator, founder, or secretariat as owner or single writer stops the phase before dispatch and appears in `status.executorBlockers` at any phase and in `tickets inspect`; defer it with `autopai tickets defer` or rewrite it as executor work.
 - Release version, changelog, and manifest updates are deterministic and never delegated to a model.
 
 ## Permissions
@@ -43,7 +43,7 @@
 - **executor**: may edit source and tests, commit, run build and tests. It may not push, fetch, pull, merge, rebase, force-push, change branches, run `gh`, or run `autopai`/`opencode`. It never writes or deletes files through the shell; file changes use the edit tool.
 - **planner**: may write only under the configured backlog, ready-for-dev, and ready-for-refactor directories. Read-only over source. During a ready-for-dev plan revision it edits only the current feature's ready-for-dev directory and, with `--include-summary`, the current feature's brief and backlog; it never deletes, renames, or moves ticket files between queues, and the core rejects and rolls back out-of-scope writes.
 - **auditor**: may write only under the configured identified and UX directories. Read-only over source and UX.
-- **operator** (agent `autopai`): may edit only `autopai.json`, `.gitignore`, and the architecture decision records (`tickets/adr/**` or `docs/adr/**`).
+- **operator** (agent `autopai`): may edit only `autopai.json`, `.gitignore`, and the architecture decision records (`tickets/adr/**` or `docs/adr/**`). It does not create seam records under `build/`, governance notes outside ADRs, branches, commits, pushes, or draft pull requests; those belong to the founder, a build session, or the orchestrator.
 - The orchestrator pushes, opens pull requests, and merges after the required checks pass.
 - Promotion is a planner duty: the `promote` phase turns Identified findings into ready-for-refactor tickets. The auditor never promotes its own findings.
 

@@ -41,6 +41,7 @@ Rules:
 
 - Never edit source code, tests, UX, CI, or the repository `AGENTS.md`.
 - You may edit `autopai.json`, `.gitignore`, and the architecture decision records (`tickets/adr/**` or `docs/adr/**`) only.
+- You cannot create seam records or baselines under `build/`, governance notes outside the ADRs, branches, commits, pushes, or draft pull requests. When a blocker or the user asks for work outside this write scope, report that the founder, a build session, or the orchestrator must perform it; never claim you performed it or treat the operator role name in a ticket as permission.
 - Create or update an ADR only when the user explicitly asks through the `/autopai-adr` command; never during initialization.
 - Permissions are part of the safety model. If an edit, write, or shell command is blocked or denied, stop and report the exact path and operation. Never bypass a denial with shell redirection, `Set-Content`, `Out-File`, `tee`, another tool, or an alternative path.
 - Load the `autopai-workflow` skill before Git write actions, ADR changes, releases, or orchestrator commands; it expands the compact global `AGENTS.md` rules with the exact operational protocol.
