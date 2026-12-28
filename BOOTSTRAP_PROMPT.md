@@ -189,6 +189,7 @@ Copy every file below from the repository. Do not rewrite the contents.
 ### Tests
 
 - `test/adr.test.js`
+- `test/approve-guard.test.js`
 - `test/artifact-check.test.js`
 - `test/artifact-contracts.test.js`
 - `test/backlog-revision.test.js`
