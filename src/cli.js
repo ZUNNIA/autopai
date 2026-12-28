@@ -26,7 +26,7 @@ import { recoverPrepareReview } from './lib/prepare-review.js'
 import { clearPlanProposal, readPlanProposal, writePlanProposal } from './lib/plan.js'
 import { adrStatuses, createAdr } from './lib/adr.js'
 import { checkArtifacts } from './lib/artifact-check.js'
-import { inspectTickets, readReconcilePlan, reconcileTickets } from './lib/ticket-reconcile.js'
+import { inspectTickets, readReconcilePlan, reconcileTickets, suggestReconcilePlan } from './lib/ticket-reconcile.js'
 import { assertNoActiveBlockers, listBlockers, resolveBlockers } from './lib/blockers.js'
 import { deferReadyForDevTicket, listTickets, nonExecutorTicketMessage } from './lib/tickets.js'
 import { toRepoRelative } from './lib/portable-paths.js'
@@ -443,6 +443,31 @@ async function runTicketsCommand({ config, stateStore, options, log }) {
     return report
   }
 
+  if (action === 'suggest') {
+    const result = await suggestReconcilePlan(config)
+    if (options.json === true) {
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
+    } else if (!result.plan) {
+      process.stdout.write('No verified reconciliation plan suggestion was produced.\n')
+      for (const suggestion of result.suggestions) {
+        process.stdout.write(`Candidate: ${suggestion.file} replaces ${suggestion.remove.join(', ')} with ${suggestion.add.join(', ')}\n`)
+      }
+      for (const issue of result.unresolved) {
+        const candidates = issue.candidates.length > 0 ? ` Candidates: ${issue.candidates.join(', ')}.` : ''
+        process.stdout.write(`Unresolved: ${issue.file} depends on ${issue.dependency}.${candidates}\n`)
+      }
+      if (result.error) process.stdout.write(`${result.error}\n`)
+    } else {
+      process.stdout.write(`Suggested reconciliation plan: ${result.suggestions.length} dependency update(s).\n`)
+      for (const update of result.plan.dependencyUpdates) {
+        process.stdout.write(`  ${update.file}: remove ${update.remove.join(', ')}, add ${update.add.join(', ')}\n`)
+      }
+      process.stdout.write(`Verification: ${result.verification?.ok ? 'ok' : 'failed'}\n`)
+      process.stdout.write('This command only suggests a plan. Write the plan JSON to a file and apply it with autopai tickets reconcile --plan <file> --apply --confirm.\n')
+    }
+    return result
+  }
+
   if (action === 'reconcile') {
     if (options.plan === undefined || options.plan === true) {
       throw new Error('Usage: autopai tickets reconcile --repo <path> --plan <file> [--apply --confirm] [--json]')
@@ -508,7 +533,7 @@ async function runTicketsCommand({ config, stateStore, options, log }) {
     }
   }
 
-  throw new Error('Usage: autopai tickets inspect --repo <path> [--json] OR autopai tickets reconcile --repo <path> --plan <file> [--apply --confirm] [--json] OR autopai tickets defer --repo <path> --ticket <id> [--feature <slug>] --confirm [--json]')
+  throw new Error('Usage: autopai tickets inspect --repo <path> [--json] OR autopai tickets suggest --repo <path> [--json] OR autopai tickets reconcile --repo <path> --plan <file> [--apply --confirm] [--json] OR autopai tickets defer --repo <path> --ticket <id> [--feature <slug>] --confirm [--json]')
 }
 
 async function runBlockersCommand({ config, stateStore, options }) {
@@ -772,6 +797,7 @@ Usage:
   autopai adr new --repo <path> --title <title> [--status <status>] [--content-file <path>] [--json]
   autopai artifacts check --repo <path> [--json]
   autopai tickets inspect --repo <path> [--json]
+  autopai tickets suggest --repo <path> [--json]
   autopai tickets reconcile --repo <path> --plan <file> [--apply --confirm] [--json]
   autopai tickets defer --repo <path> --ticket <id> [--feature <slug>] --confirm [--json]
   autopai blockers resolve --repo <path> (--file <name> | --all) --confirm [--json]
@@ -853,6 +879,10 @@ and UX proposal against its structural contract. It never writes.
 autopai tickets inspect reads the ready-for-dev, ready-for-refactor, done,
 identified and blocker state and prints a JSON report; ready-for-dev entries
 carry the same non-executor ownership result the development loop enforces.
+autopai tickets suggest reads the same state and proposes a schemaVersion 1
+reconciliation plan only when every unresolved dependency has exactly one
+similar existing ticket id or slug and the final queue verifies. It never
+writes files; compose or store the suggested plan before applying it.
 autopai tickets reconcile validates a JSON plan and, with --apply --confirm,
 moves delivered duplicates to done, archives superseded pending tickets and
 stale findings, repairs depends_on, and archives resolved blockers. It locks the

@@ -144,13 +144,18 @@ export async function runApprove({ config, stateStore, options, log }) {
   const recovered = await recoverPrepareReview({ config, stateStore, log })
   const previous = recovered ?? await stateStore.load()
   const feature = await resolveFeature({ config, options, state: previous, dirs: [config.ticketDirs.backlog] })
+  const readyDir = path.join(config.repoPath, config.ticketDirs.readyForDev, feature)
+  const readyMode = String(previous?.mode ?? '')
+  const approvedPlan = (previous?.completedPhases ?? []).includes('approve')
+  if (approvedPlan && ['dev', 'refactor'].includes(readyMode) && (await listMarkdown(readyDir)).length > 0) {
+    throw new Error(`The ready-for-dev plan for ${feature} was already approved and still has tickets. Use autopai resume to continue the interrupted ${readyMode} run, or autopai revise-plan at the plan gate; do not regenerate the plan with approve.`)
+  }
   const backlogDir = path.join(config.repoPath, config.ticketDirs.backlog, feature)
   if (!await exists(backlogDir)) throw new Error(`No backlog found for feature ${feature}. Run prepare first.`)
   await validateArtifactFiles([path.join(backlogDir, 'brief.md')], 'brief')
   await validateArtifactFiles([path.join(backlogDir, 'backlog.md')], 'backlog')
   await validateBillingFiles([path.join(backlogDir, 'backlog.md')])
 
-  const readyDir = path.join(config.repoPath, config.ticketDirs.readyForDev, feature)
   await ensureDir(readyDir)
   const artifacts = new Artifacts(config, `approve-${Date.now()}`)
   await artifacts.init()

@@ -66,6 +66,85 @@ export async function inspectTickets(config) {
 }
 
 /**
+ * Builds a conservative candidate reconciliation plan from the read-only
+ * inspection report. Only unresolved dependencies with exactly one similar
+ * existing ticket id or slug are proposed, and the plan is returned only when
+ * the final queue verifies. The function never writes files.
+ */
+export async function suggestReconcilePlan(config) {
+  const report = await inspectTickets(config)
+  const known = new Map()
+  for (const ticket of [...report.readyForRefactor, ...report.done]) {
+    for (const value of [ticket.id, ticket.slug]) {
+      if (!value) continue
+      const owners = known.get(value) ?? new Set()
+      owners.add(ticket.id)
+      known.set(value, owners)
+    }
+  }
+  const suggestions = []
+  const unresolved = []
+  const updatesByFile = new Map()
+  for (const issue of report.unresolvedDependencies) {
+    const candidates = dependencyCandidates(issue.dependency, known)
+    if (candidates.length !== 1) {
+      unresolved.push({ ...issue, candidates })
+      continue
+    }
+    const target = candidates[0]
+    suggestions.push({
+      file: issue.file,
+      ticket: issue.id,
+      remove: [issue.dependency],
+      add: [target]
+    })
+    const update = updatesByFile.get(issue.file) ?? { file: issue.file, remove: [], add: [] }
+    if (!update.remove.includes(issue.dependency)) update.remove.push(issue.dependency)
+    if (!update.add.includes(target)) update.add.push(target)
+    updatesByFile.set(issue.file, update)
+  }
+  if (suggestions.length === 0) return { suggestions, unresolved, plan: null, verification: null }
+  if (unresolved.length > 0) {
+    return {
+      suggestions,
+      unresolved,
+      plan: null,
+      verification: null,
+      error: 'Some unresolved dependencies have no unique candidate and were not proposed.'
+    }
+  }
+  const plan = { schemaVersion: 1, dependencyUpdates: [...updatesByFile.values()] }
+  try {
+    const prepared = await prepareReconcile(config, plan)
+    return { suggestions, unresolved, plan, verification: prepared.verification }
+  } catch (error) {
+    return { suggestions, unresolved, plan: null, verification: null, error: error.message }
+  }
+}
+
+function dependencyCandidates(dependency, known) {
+  const source = new Set(dependencyTokens(dependency))
+  if (source.size === 0) return []
+  const matches = new Set()
+  for (const [value, owners] of known.entries()) {
+    const target = new Set(dependencyTokens(value))
+    if (target.size === 0) continue
+    const sourceSubset = [...source].every(token => target.has(token))
+    const targetSubset = [...target].every(token => source.has(token))
+    if (!sourceSubset && !targetSubset) continue
+    const difference = [...source].filter(token => !target.has(token)).length
+      + [...target].filter(token => !source.has(token)).length
+    if (difference === 0 || difference > 2) continue
+    for (const owner of owners) matches.add(owner)
+  }
+  return [...matches].sort()
+}
+
+function dependencyTokens(value) {
+  return String(value ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+}
+
+/**
  * Loads and validates a reconciliation plan. The plan is JSON, describes only
  * operations AutopAI can verify, and is rejected before any write when a path,
  * action, dependency or exact edit is unsafe.
@@ -326,6 +405,9 @@ function normalizePlan(config, raw, planFile = null) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('The reconciliation plan must be a JSON object.')
   }
+  if (looksLikeInspectionReport(raw)) {
+    throw new Error('This file is an inspection report, not a reconciliation plan. Run autopai tickets suggest or compose a schemaVersion 1 plan with the supported operation arrays.')
+  }
   for (const key of Object.keys(raw)) {
     if (!PLAN_KEY_SET.has(key)) {
       throw new Error(`Unknown reconciliation plan field: ${key}. Allowed fields: ${PLAN_KEYS.join(', ')}.`)
@@ -565,6 +647,13 @@ function safeFeature(value) {
   if (!feature) return 'tech-debt'
   if (!/^[A-Za-z0-9._-]+$/.test(feature)) throw new Error(`Invalid ticket feature: ${feature}.`)
   return feature
+}
+
+function looksLikeInspectionReport(value) {
+  return typeof value.activeRun === 'boolean'
+    && Array.isArray(value.readyForRefactor)
+    && Array.isArray(value.done)
+    && Array.isArray(value.identified)
 }
 
 function asArray(value, label) {
