@@ -38,9 +38,39 @@ test('tickets reconcile applies a plan only with --apply --confirm', async t => 
   assert.equal(await exists(path.join(repo, 'tickets/done/tech-debt/move.md')), true)
 })
 
+test('tickets suggest proposes a plan and reconcile rejects an inspection report', async t => {
+  const repo = await fixture(t)
+  await write(repo, 'tickets/ready-for-refactor/orphan.md', ticket({
+    id: 'pr-9-08-remove-empty-state-recipe',
+    title: 'Orphan',
+    dependsOn: ['pr-9-11-corpus-shared-tool-constants']
+  }))
+  await write(repo, 'tickets/ready-for-refactor/target.md', ticket({
+    id: 'pr-9-11-corpus-shared-tool-command-constants',
+    title: 'Target'
+  }))
+
+  const output = execFileSync(process.execPath, [cli, 'tickets', 'suggest', '--repo', repo, '--json'], { encoding: 'utf8' })
+  const suggestion = JSON.parse(output)
+  assert.equal(suggestion.verification.ok, true)
+  assert.deepEqual(suggestion.plan.dependencyUpdates, [{
+    file: 'tickets/ready-for-refactor/orphan.md',
+    remove: ['pr-9-11-corpus-shared-tool-constants'],
+    add: ['pr-9-11-corpus-shared-tool-command-constants']
+  }])
+
+  const report = execFileSync(process.execPath, [cli, 'tickets', 'inspect', '--repo', repo, '--json'], { encoding: 'utf8' })
+  const reportFile = path.join(repo, 'inspect.json')
+  await fs.writeFile(reportFile, report, 'utf8')
+  const rejected = spawnSync(process.execPath, [cli, 'tickets', 'reconcile', '--repo', repo, '--plan', reportFile], { encoding: 'utf8' })
+  assert.equal(rejected.status, 1)
+  assert.match(rejected.stderr, /inspection report, not a reconciliation plan/)
+})
+
 test('help documents the tickets commands', () => {
   const output = execFileSync(process.execPath, [cli, 'help'], { encoding: 'utf8' })
   assert.match(output, /autopai tickets inspect --repo <path>/)
+  assert.match(output, /autopai tickets suggest --repo <path>/)
   assert.match(output, /autopai tickets reconcile --repo <path> --plan <file>/)
 })
 

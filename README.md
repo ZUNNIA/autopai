@@ -133,13 +133,14 @@ The automatic gates are never bypassed, and a red branch is never pushed. A bran
 | Create an ADR | `/autopai-adr` | "record this architecture decision" |
 | Validate local artifacts | `autopai artifacts check` | "check the briefs and tickets" |
 | Inspect ticket queues | `autopai tickets inspect --repo .` | "show duplicate tickets, non-executor owners and blockers" |
+| Suggest a queue repair | `autopai tickets suggest --repo . --json` | "propose a plan for the invalid refactor queue" |
 | Reconcile the refactor queue | Operator runs `autopai tickets reconcile --plan <file> --apply --confirm` | "apply the approved ticket reconciliation plan" |
 | Defer an unexecutable ticket | Operator runs `autopai tickets defer --ticket <id> --confirm` | "move this ticket out of the active dev queue" |
 | Archive a resolved blocker | Operator runs `autopai blockers resolve --file <name> --confirm` | "archive the blocker after resolving it" |
 | Abort the run | `/autopai-abort` | "stop the current run" |
 | Check progress | `/autopai-status` | "how is the run going?" |
 
-The operator agent translates the request and confirms ambiguous interpretations; it works in any language. Explicit flags run verbatim; the CLI underneath is deterministic. If a request does not match the command you opened, the operator stops and points to the right phase. A release never resolves technical debt.
+The operator agent translates the request and confirms ambiguous interpretations; it works in any language. Explicit flags run verbatim; the CLI underneath is deterministic. If a request does not match the command you opened, the operator stops and points to the right phase. A release never resolves technical debt. `autopai tickets suggest` is read-only: it proposes a schemaVersion 1 plan only when every unresolved refactor dependency has exactly one similar existing ticket id or slug and the final queue verifies. `approve` refuses to regenerate an already approved development or refactor plan while ready-for-dev tickets still exist.
 
 ## Auditing autopai.json
 

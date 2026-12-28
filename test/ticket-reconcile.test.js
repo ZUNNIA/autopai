@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { inspectTickets, reconcileTickets, verifyQueue } from '../src/lib/ticket-reconcile.js'
+import { inspectTickets, reconcileTickets, suggestReconcilePlan, verifyQueue } from '../src/lib/ticket-reconcile.js'
 
 const dirs = {
   backlog: 'tickets/backlog',
@@ -100,6 +100,76 @@ test('inspect keeps tickets from different scopes out of the same title group', 
   )
   const report = await inspectTickets(config(repo))
   assert.deepEqual(report.duplicateTitleGroups, [])
+})
+
+test('suggestReconcilePlan repairs a unique similar dependency id and verifies the plan', async t => {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-reconcile-suggest-'))
+  t.after(() => fs.rm(repo, { recursive: true, force: true }))
+  await write(
+    repo,
+    'tickets/ready-for-refactor/pr-9-08-remove-empty-state-recipe.md',
+    ticket({
+      id: 'pr-9-08-remove-empty-state-recipe',
+      title: 'Remove the unused state recipe',
+      dependsOn: ['pr-9-11-corpus-shared-tool-constants']
+    })
+  )
+  await write(
+    repo,
+    'tickets/ready-for-refactor/pr-9-11-corpus-shared-tool-command-constants.md',
+    ticket({
+      id: 'pr-9-11-corpus-shared-tool-command-constants',
+      title: 'Share the tool command constants'
+    })
+  )
+  const result = await suggestReconcilePlan(config(repo))
+  assert.deepEqual(result.plan, {
+    schemaVersion: 1,
+    dependencyUpdates: [{
+      file: 'tickets/ready-for-refactor/pr-9-08-remove-empty-state-recipe.md',
+      remove: ['pr-9-11-corpus-shared-tool-constants'],
+      add: ['pr-9-11-corpus-shared-tool-command-constants']
+    }]
+  })
+  assert.equal(result.verification.ok, true)
+  assert.equal(result.suggestions.length, 1)
+})
+
+test('suggestReconcilePlan refuses ambiguous candidates and inspection reports', async t => {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'autopai-reconcile-suggest-ambiguous-'))
+  t.after(() => fs.rm(repo, { recursive: true, force: true }))
+  await write(
+    repo,
+    'tickets/ready-for-refactor/pr-9-08-remove-empty-state-recipe.md',
+    ticket({
+      id: 'pr-9-08-remove-empty-state-recipe',
+      title: 'Remove the unused state recipe',
+      dependsOn: ['pr-9-11-corpus-shared-tool-constants']
+    })
+  )
+  await write(
+    repo,
+    'tickets/ready-for-refactor/pr-9-11-corpus-shared-tool-command-constants.md',
+    ticket({ id: 'pr-9-11-corpus-shared-tool-command-constants', title: 'Commands' })
+  )
+  await write(
+    repo,
+    'tickets/ready-for-refactor/pr-9-11-corpus-shared-tool-helper-constants.md',
+    ticket({ id: 'pr-9-11-corpus-shared-tool-helper-constants', title: 'Helpers' })
+  )
+  const ambiguous = await suggestReconcilePlan(config(repo))
+  assert.equal(ambiguous.plan, null)
+  assert.equal(ambiguous.unresolved.length, 1)
+  assert.deepEqual(ambiguous.unresolved[0].candidates, [
+    'pr-9-11-corpus-shared-tool-command-constants',
+    'pr-9-11-corpus-shared-tool-helper-constants'
+  ])
+
+  const report = await inspectTickets(config(repo))
+  await assert.rejects(
+    reconcileTickets(config(repo), report),
+    /inspection report, not a reconciliation plan/
+  )
 })
 
 test('verifyQueue reports duplicates and unknown dependencies', () => {
